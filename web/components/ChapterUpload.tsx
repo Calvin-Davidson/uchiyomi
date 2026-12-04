@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { IcX } from './icons';
 import { t as tr } from '@/lib/i18n';
-import { CHAPTER_ACCEPT, IMAGE_ACCEPT, IMAGE_MAX_PAGES, orderedImagePages, imagePreviewBitmap, uploadImageChapter, uploadRefusal, uploadAll, type UploadRun, type UploadTarget } from '@/lib/chapterUpload';
+import { CHAPTER_ACCEPT, IMAGE_ACCEPT, IMAGE_MAX_PAGES, selectChapterFiles, orderedImagePages, imagePreviewBitmap, uploadImageChapter, uploadRefusal, uploadAll, type UploadRun, type UploadTarget } from '@/lib/chapterUpload';
 import { useToast } from './Toast';
 import { ProgressRing } from './ProgressRing';
 import { ContentScopePicker, useContentScope } from './ContentScopePicker';
 import { useAuth } from '@/lib/auth';
 import { getCurrentUser } from '@/lib/api';
+import { seriesTitleFromFile, uploadSeriesBatch, type BulkSeriesTarget, type BulkSeriesRun } from '@/lib/chapterUpload';
 
 /** Run the files, saying how far along it is, and say how it went. */
 function useUpload(onDone: (run: UploadRun) => void) {
@@ -20,11 +21,12 @@ function useUpload(onDone: (run: UploadRun) => void) {
   const toast = useToast();
   const qc = useQueryClient();
   const [at, setAt] = useState<{ i: number; n: number } | null>(null);
-  const start = async (to: UploadTarget, files: File[], imageChapter?: string) => {
+  const start = async (to: UploadTarget | BulkSeriesTarget, files: File[], imageChapter?: string) => {
     if (!files.length || !mounted.current || !ownerId || getCurrentUser() !== ownerId) return;
     setAt({ i: 0, n: imageChapter ? 1 : files.length });
     let run: UploadRun;
-    if (imageChapter) {
+    if ('bulk' in to) run = await uploadSeriesBatch(to, files, (i) => setAt({ i, n: files.length }), ownerId);
+    else if (imageChapter) {
       try {
         const r = await uploadImageChapter(to, imageChapter, files, ownerId);
         run = { done: 1, failed: r.indexed === false ? [tr('{name} was stored, but indexing is pending. Run a library scan before retrying.', { name: imageChapter })] : [], failedFiles: [], seriesId: r.seriesId ?? null };
@@ -75,10 +77,12 @@ const progressText = (at: { i: number; n: number }) =>
 export function UploadSeriesSection({ seriesId, seriesTitle }: { seriesId?: string; seriesTitle?: string } = {}) {
   const uid = useId();
   const input = useRef<HTMLInputElement>(null);
+  const archiveFolderInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null), folderInput = useRef<HTMLInputElement>(null);
   const scope = useContentScope();
   const toast = useToast();
-  const [mode, setMode] = useState<'archives' | 'images'>('archives');
+  const [mode, setMode] = useState<'archives' | 'images' | 'bulk'>('archives');
+  const [bulkResults, setBulkResults] = useState<BulkSeriesRun | null>(null);
   const [images, setImages] = useState<File[]>([]);
   const [chapter, setChapter] = useState('');
   const [title, setTitle] = useState('');
@@ -86,13 +90,14 @@ export function UploadSeriesSection({ seriesId, seriesTitle }: { seriesId?: stri
   const [made, setMade] = useState<{ id: string; title: string } | null>(null);
   const [takenTitle, setTakenTitle] = useState<string | null>(null);
   const { at, start } = useUpload((run) => {
+    if (mode === 'bulk') setBulkResults(run as BulkSeriesRun);
     if (run.taken) setTakenTitle(title.trim());
     if (run.done && run.seriesId) {
       if (!made || made.id !== run.seriesId) setMade({ id: run.seriesId, title: seriesTitle || title.trim() || made?.title || '' });
       setTitle('');
     }
     // The files that were not stored stay listed, so a second try needs no picking again; the rest leave (#375).
-    if (mode === 'archives' && (run.done || run.failedFiles.length)) setFiles((had) => had.filter((f) => run.failedFiles.includes(f.name)));
+    if (mode !== 'images' && (run.done || run.failedFiles.length)) setFiles((had) => had.filter((f) => run.failedFiles.includes(f.name)));
     if (mode === 'images' && run.done) { setImages([]); setChapter(''); }
   });
   const taken = !!takenTitle && takenTitle === title.trim();
@@ -100,9 +105,13 @@ export function UploadSeriesSection({ seriesId, seriesTitle }: { seriesId?: stri
   // failed goes into it rather than asking for its title again and being refused as taken.
   const into = seriesId || (!title.trim() && made ? made.id : '');
   const intoTitle = seriesId ? seriesTitle : made?.title;
-  const ready = (!!into || (!!title.trim() && scope.ready)) && !taken && (mode === 'images' ? images.length > 0 && !!chapter.trim() : files.length > 0) && !at;
-  const add = (more: File[]) => setFiles((had) => [...had, ...more.filter((f) => !had.some((h) => h.name === f.name))]
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+  const ready = (mode === 'bulk' ? scope.ready : (!!into || (!!title.trim() && scope.ready)) && !taken) && (mode === 'images' ? images.length > 0 && !!chapter.trim() : files.length > 0) && !at;
+  const add = (more: File[]) => {
+    const picked = selectChapterFiles(files, more);
+    setFiles(picked.files);
+    if (picked.ignored) toast(picked.ignored === 1 ? tr('1 file left out (unsupported or hidden).') : tr('{n} files left out (unsupported or hidden).', { n: picked.ignored }), 'info');
+    if (picked.duplicates) toast(tr('{n} files left out because their names are already selected. Rename them to upload different files with the same name.', { n: picked.duplicates }), 'info');
+  };
   const addImages = (more: File[]) => {
     const picked = orderedImagePages(more);
     if (picked.multipleFolders) { toast(tr('Choose images from one chapter folder.'), 'error'); return; }
@@ -120,19 +129,20 @@ export function UploadSeriesSection({ seriesId, seriesTitle }: { seriesId?: stri
   return (
     <section data-upload-series>
       <p className="mb-3 max-w-prose text-xs leading-relaxed text-fog-500">
-        {into
+        {mode === 'bulk' ? tr('Each archive becomes a separate series, named after the file without its extension. Keep the numbered images inside each ZIP; no unpacking is needed.') : into
           // Named, so the page says which series the files go into (#375): this series, or the one this page just made.
           ? (intoTitle ? tr('Add chapter files to “{title}”. Existing files are never overwritten. The chapter number is read from each file name.', { title: intoTitle })
             : tr('Add chapter files to this series. Existing files are never overwritten. The chapter number is read from each file name.'))
           : tr('For a series no source has, when you already have its chapters. The files go into the download folder, under Uploads, and the chapter number is read from each file name.')}
       </p>
-      {!seriesId && <><label htmlFor={uid} className="mb-1 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Title')}</label>
+      {!seriesId && mode !== 'bulk' && <><label htmlFor={uid} className="mb-1 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Title')}</label>
       <input data-upload-title id={uid} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} dir="auto" disabled={!!at}
         placeholder={tr('Series title')} aria-invalid={taken || undefined} className="field w-full sm:max-w-md" />
       {taken && <p className="mt-1 text-xs text-red-400" role="alert">{tr('A series by that title is already here. Pick another title.')}</p>}</>}
 
-      {!into && <div className="mt-3"><ContentScopePicker scope={scope} disabled={!!at} /></div>}
+      {(!into || mode === 'bulk') && <div className="mt-3"><ContentScopePicker scope={scope} disabled={!!at} /></div>}
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={tr('Upload format')}>
+        {!seriesId && <button type="button" data-upload-bulk onClick={() => setMode('bulk')} disabled={!!at} aria-pressed={mode === 'bulk'} className={`chip text-xs ${mode === 'bulk' ? 'chip-active' : ''}`}>{tr('Bulk series — one file per series')}</button>}
         <button type="button" onClick={() => setMode('archives')} disabled={!!at} aria-pressed={mode === 'archives'} className={`chip text-xs ${mode === 'archives' ? 'chip-active' : ''}`}>{tr('Chapter files')}</button>
         <button type="button" onClick={() => setMode('images')} disabled={!!at} aria-pressed={mode === 'images'} className={`chip text-xs ${mode === 'images' ? 'chip-active' : ''}`}>{tr('Images as one chapter')}</button>
       </div>
@@ -160,15 +170,20 @@ export function UploadSeriesSection({ seriesId, seriesTitle }: { seriesId?: stri
 
       <input ref={input} type="file" multiple accept={CHAPTER_ACCEPT} hidden
         onChange={(e) => { const more = [...(e.target.files ?? [])]; e.target.value = ''; add(more); }} />
+      <input data-upload-folder ref={el => { archiveFolderInput.current = el; el?.setAttribute('webkitdirectory', ''); }} type="file" multiple accept={CHAPTER_ACCEPT} hidden
+        onChange={e => { const more = [...(e.target.files ?? [])]; e.target.value = ''; add(more); }} />
+      <p className="mt-3 text-xs text-fog-400">{mode === 'bulk' ? tr('Choose multiple ZIPs or a folder of archives. Review the series titles below before uploading.') : tr('Select multiple chapter files, or choose a folder to include its ZIPs and other supported files, including subfolders. All selected files go into this one series.')}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => input.current?.click()} disabled={!!at} className="btn-key">{tr('Choose files…')}</button>
+        <button type="button" onClick={() => archiveFolderInput.current?.click()} disabled={!!at} className="chip text-xs">{tr('Choose folder…')}</button>
         {files.length > 0 && !at && <button type="button" onClick={() => setFiles([])} className="chip text-xs">{tr('Clear all')}</button>}
       </div>
+      {!!files.length && <p className="mt-2 text-xs text-fog-400" role="status">{tr('{n} files selected', { n: files.length })}</p>}
       {files.length > 0 && (
-        <ul className="mt-3 divide-y divide-ink-700 rounded-xl border border-ink-700" data-upload-files>
+        <ul className="mt-3 max-h-96 overflow-auto divide-y divide-ink-700 rounded-xl border border-ink-700" data-lenis-prevent data-upload-files>
           {files.map((f) => (
             <li key={f.name} className="flex items-center gap-2 px-3 py-2 text-sm">
-              <span className="min-w-0 flex-1 truncate text-fog-200" dir="auto">{f.name}</span>
+              <span className="min-w-0 flex-1 truncate text-fog-200" dir="auto">{mode === 'bulk' ? <><span className="block font-semibold">{seriesTitleFromFile(f.name)}</span><span className="block text-xs text-fog-500">{f.name}</span></> : f.name}</span>
               {!at && (
                 <button type="button" onClick={() => setFiles((had) => had.filter((h) => h !== f))} aria-label={tr('Remove')}
                   className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-fog-500 hover:text-fog-100"><IcX width={14} height={14} /></button>
@@ -179,11 +194,16 @@ export function UploadSeriesSection({ seriesId, seriesTitle }: { seriesId?: stri
       )}
       </>}
 
-      <button type="button" onClick={() => void start(into ? { seriesId: into } : { title: title.trim(), fresh: true, visibility: scope.visibility }, mode === 'images' ? images : files, mode === 'images' ? chapter.trim() : undefined)} disabled={!ready} className="btn-accent mt-4 w-full sm:w-auto disabled:opacity-50" data-upload-start>
+      <button type="button" onClick={() => void start(mode === 'bulk' ? { bulk: true, visibility: scope.visibility } : into ? { seriesId: into } : { title: title.trim(), fresh: true, visibility: scope.visibility }, mode === 'images' ? images : files, mode === 'images' ? chapter.trim() : undefined)} disabled={!ready} className="btn-accent mt-4 w-full sm:w-auto disabled:opacity-50" data-upload-start>
         {at && <ProgressRing progress="spin" size={14} />}
-        {at ? progressText(at) : tr('Upload')}
+        {at ? progressText(at) : mode === 'bulk' ? tr('Upload {n} series', { n: files.length }) : tr('Upload')}
       </button>
-      {made && (
+      {mode === 'bulk' && bulkResults && <div className="mt-3 space-y-2 text-sm" data-upload-bulk-results>
+        <p role="status">{tr('Uploaded {n} series', { n: bulkResults.done })}</p>
+        {bulkResults.failed.map((message, i) => <p key={i} className="text-red-400">{message}</p>)}
+        {bulkResults.createdSeries.map(series => <Link key={series.id} href={`/series/?id=${encodeURIComponent(series.id)}`} className="block text-accent underline-offset-2 hover:underline">{tr('Open “{title}”', { title: series.title })}</Link>)}
+      </div>}
+      {mode !== 'bulk' && made && (
         <p className="mt-3 text-xs text-fog-400">
           <Link href={`/series/?id=${encodeURIComponent(made.id)}`} className="text-accent underline-offset-2 hover:underline">
             {tr('Open “{title}”', { title: made.title })}

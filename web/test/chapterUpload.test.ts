@@ -6,9 +6,59 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { setActiveDict } from '../lib/i18n';
 import { ApiError } from '../lib/api';
-import { uploadAll, uploadRefusal, orderedImagePages, uploadImageChapter, isRasterPageHeader, imagePreviewBitmap } from '../lib/chapterUpload';
+import { seriesTitleFromFile, uploadSeriesBatch } from '../lib/chapterUpload';
+import { selectChapterFiles, uploadAll, uploadRefusal, orderedImagePages, uploadImageChapter, isRasterPageHeader, imagePreviewBitmap } from '../lib/chapterUpload';
+
+test('bulk chapter selection filters folder noise, sorts numerically and reports name collisions', () => {
+  const file = (path: string) => {
+    const result = new File(['bytes'], path.split('/').at(-1)!);
+    Object.defineProperty(result, 'webkitRelativePath', { value: path });
+    return result;
+  };
+  const existing = [file('Chapter 1.zip')];
+  const result = selectChapterFiles(existing, [
+    file('Series/Chapter 10.ZIP'), file('Series/nested/Chapter 2.cbz'),
+    file('Series/notes.txt'), file('Series/.hidden/Chapter 3.zip'),
+    file('Series/__MACOSX/Chapter 4.zip'), file('Series/CHAPTER 1.ZIP'),
+    file('Series/other/Chapter 2.cbz'),
+  ]);
+  assert.deepEqual(result.files.map(f => f.name), ['Chapter 1.zip', 'Chapter 2.cbz', 'Chapter 10.ZIP']);
+  assert.equal(result.ignored, 3);
+  assert.equal(result.duplicates, 2);
+  assert.equal(existing.length, 1);
+});
 
 setActiveDict({});
+
+test('bulk series uploads each archive to a fresh title, preserves privacy and continues after conflicts', async () => {
+  const original = globalThis.fetch;
+  const requests: URL[] = [];
+  globalThis.fetch = (async (url: string) => {
+    const request = new URL(String(url), 'http://localhost');
+    requests.push(request);
+    const title = request.searchParams.get('title');
+    if (title === 'Existing') return new Response(JSON.stringify({ error: 'taken' }), { status: 409 });
+    if (title === 'Broken') return new Response(JSON.stringify({ error: 'bad_file' }), { status: 400 });
+    return new Response(JSON.stringify({ file: 'x', seriesId: `s_${title}`, indexed: title !== 'Pending' }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  try {
+    const names = ['Zebra.zip', 'Existing.zip', 'Alpha.ZIP', 'Broken.zip', 'Pending.zip'];
+    const progress: number[] = [];
+    const run = await uploadSeriesBatch({ bulk: true, visibility: 'private' }, names.map(name => new File(['bytes'], name)), i => progress.push(i));
+    assert.equal(seriesTitleFromFile(' My series.name.ZIP'), 'My series.name');
+    assert.equal(run.done, 3);
+    assert.deepEqual(run.failedFiles, ['Broken.zip', 'Existing.zip']);
+    assert.equal(run.failed.length, 3, 'pending indexing is reported but must not be reuploaded');
+    assert.deepEqual(run.createdSeries.map(series => series.title), ['Alpha', 'Pending', 'Zebra']);
+    assert.deepEqual(progress, [0, 1, 2, 3, 4]);
+    assert.deepEqual(requests.map(url => url.searchParams.get('title')), ['Alpha', 'Broken', 'Existing', 'Pending', 'Zebra']);
+    for (const url of requests) {
+      assert.equal(url.searchParams.get('fresh'), '1');
+      assert.equal(url.searchParams.get('visibility'), 'private');
+      assert.equal(url.searchParams.has('seriesId'), false);
+    }
+  } finally { globalThis.fetch = original; }
+});
 const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
 const refusal = (status: number, body: unknown) => new ApiError(status, JSON.stringify(body));
 

@@ -1,7 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { api, ApiError, setCurrentUser } from '../lib/api';
-import { uploadAll, uploadImageChapter } from '../lib/chapterUpload';
+import { uploadAll, uploadImageChapter, uploadSeriesBatch } from '../lib/chapterUpload';
+
+test('bulk series stops before creating another series after an account switch', async () => {
+  const original = globalThis.fetch;
+  let posts = 0;
+  setCurrentUser('bulk-owner-a');
+  globalThis.fetch = (async () => {
+    posts++;
+    setCurrentUser('bulk-owner-b');
+    return new Response(JSON.stringify({ file: 'x', seriesId: 'old-owner-series', indexed: true }));
+  }) as typeof fetch;
+  try {
+    const run = await uploadSeriesBatch({ bulk: true, visibility: 'private' }, ['A.zip', 'B.zip'].map(name => new File(['bytes'], name)), undefined, 'bulk-owner-a');
+    assert.equal(posts, 1);
+    assert.equal(run.cancelled, true);
+    assert.equal(run.done, 0);
+    assert.deepEqual(run.createdSeries, []);
+  } finally { globalThis.fetch = original; setCurrentUser(null); }
+});
 import { readImportBackup } from '../lib/importBatch';
 
 const changed = (error: unknown) => error instanceof ApiError && error.status === 409 && /account_changed/.test(error.body);

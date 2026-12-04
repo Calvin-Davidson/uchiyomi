@@ -7,6 +7,26 @@ import { refusalBody, requestFailure } from './refusals';
 /** What the scanner reads as a chapter, for the file picker. The server checks it again, and the bytes too. */
 export const CHAPTER_ACCEPT = '.cbz,.cbr,.zip,.rar,.pdf,.epub';
 
+/** Folder picks include unrelated files; names must stay unique in the destination series. */
+export function selectChapterFiles(existing: File[], incoming: File[]): { files: File[]; ignored: number; duplicates: number } {
+  const files = [...existing];
+  const names = new Set(existing.map(file => file.name.toLowerCase()));
+  let ignored = 0, duplicates = 0;
+  for (const file of incoming) {
+    const path = file.webkitRelativePath || file.name;
+    if (!/\.(cbz|cbr|zip|rar|pdf|epub)$/i.test(file.name) || path.split('/').some(part => part.startsWith('.') || part === '__MACOSX')) {
+      ignored++;
+    } else if (names.has(file.name.toLowerCase())) {
+      duplicates++;
+    } else {
+      names.add(file.name.toLowerCase());
+      files.push(file);
+    }
+  }
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return { files, ignored, duplicates };
+}
+
 export interface Uploaded { file: string; seriesId?: string | null; bookId: string | null; number: number | null; indexed?: boolean }
 
 /** Into a new series by its title (Uploads/<title> on the server). */
@@ -102,6 +122,34 @@ export function uploadRefusal(e: unknown, name: string): string {
 
 /** `failed` says why, in the reader's words; `failedFiles` names them, so the list keeps exactly those for another try. */
 export interface UploadRun { done: number; failed: string[]; failedFiles: string[]; seriesId: string | null; taken?: boolean; cancelled?: boolean }
+
+export type BulkSeriesTarget = { bulk: true; visibility: 'shared' | 'private' };
+export const seriesTitleFromFile = (name: string): string => name.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, '').trim();
+export interface BulkSeriesRun extends UploadRun { createdSeries: Array<{ id: string; title: string }> }
+
+/** Each archive starts a fresh series; never reuse an earlier archive's destination. */
+export async function uploadSeriesBatch(to: BulkSeriesTarget, files: File[], onFile?: (i: number, f: File) => void, expectedOwnerId = getCurrentUser()): Promise<BulkSeriesRun> {
+  const run: BulkSeriesRun = { done: 0, failed: [], failedFiles: [], seriesId: null, createdSeries: [] };
+  const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  for (const [i, file] of sorted.entries()) {
+    if (getCurrentUser() !== expectedOwnerId) { run.cancelled = true; break; }
+    onFile?.(i, file);
+    const title = seriesTitleFromFile(file.name);
+    if (!title) {
+      run.failed.push(tr('Could not upload {name}. Rename the file to give it a series title.', { name: file.name }));
+      run.failedFiles.push(file.name);
+      continue;
+    }
+    const result = await uploadAll({ title, fresh: true, visibility: to.visibility }, [file], undefined, expectedOwnerId);
+    if (result.cancelled) { run.cancelled = true; break; }
+    run.done += result.done;
+    run.failed.push(...result.failed);
+    if (result.taken) run.failed.push(tr('Could not upload {name}: a series with this title already exists. Rename the file or add it to the existing series.', { name: file.name }));
+    if (!result.done) run.failedFiles.push(file.name);
+    if (result.done && result.seriesId) run.createdSeries.push({ id: result.seriesId, title });
+  }
+  return run;
+}
 
 /**
  * Every file, one after another, in name order (Chapter 2 before Chapter 10 is the scanner's business: it reads the
