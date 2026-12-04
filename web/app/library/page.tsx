@@ -24,6 +24,7 @@ import { LibrarySortSheet, LibraryToolbar } from '@/components/LibraryToolbar';
 import { SORTS, dirLabel, naturalDir, sortDirOf, sortString, validDir, type SortDir } from '@/lib/librarySort';
 // v0.61.0: the condition tree moved to lib/libraryQuery.ts, where Save as list and the server's port of it read it too.
 import { conditionFrom, queryOfParams, suggestListName } from '@/lib/libraryQuery';
+import { readMetadataFilter, writeMetadataFilter } from '@/lib/metadataFilters';
 import { SaveListKeys } from '@/components/SaveListDialog';
 import { gridClass, libraryLayoutOn, setLibraryLayout, type LibraryLayout } from '@/lib/libraryLayout';
 import { Sheet } from '@/components/ui';
@@ -77,6 +78,8 @@ function LibraryInner() {
   const read = params.get('read') || '';
   const status = params.get('status') || '';
   const genres = (params.get('genres') || '').split(',').filter(Boolean);
+  const tags = readMetadataFilter(params.get('tags'));
+  const characters = readMetadataFilter(params.get('characters'));
   // Which library, or '' for all of them. This lists only what the viewer may open -- the endpoint filters
   // by their grants -- so the tab row doubles as an honest answer to "what do I actually have access to".
   const lib = params.get('lib') || '';
@@ -145,7 +148,7 @@ function LibraryInner() {
   // the page, so a value read once would not follow it. Downloads only for a viewer who may download.
   const mayDownload = authStatus === 'authed' && canDownload(user);
   const view: LibraryView = readView(params.get('view'), mayDownload);
-  useEffect(() => { setSelecting(false); setPicked(new Set()); anchor.current = null; }, [read, status, genres.join(','), sortKey, dir, lib, src, anysrc, q, author, view]);
+  useEffect(() => { setSelecting(false); setPicked(new Set()); anchor.current = null; }, [read, status, genres.join(','), JSON.stringify(tags), JSON.stringify(characters), sortKey, dir, lib, src, anysrc, q, author, view]);
   // Shift with a click picks the run between the last series clicked and this one (v0.96.0, #333, lib/libraryPick.ts).
   const togglePick = (id: string, e?: React.MouseEvent) => {
     const shift = !!e?.shiftKey;
@@ -155,7 +158,7 @@ function LibraryInner() {
   // ⚠️ `lib` counts. It used to be left out because it lived in its own tab rail rather than in the sheet,
   // so selecting a library filtered the grid while the badge said nothing was filtered and the "· filtered"
   // hint stayed dark. Now that every way to narrow the shelf is in one panel, every one of them counts.
-  const activeCount = (read ? 1 : 0) + (status ? 1 : 0) + genres.length + (lib ? 1 : 0) + (src ? 1 : 0) + (anysrc ? 1 : 0);
+  const activeCount = (read ? 1 : 0) + (status ? 1 : 0) + genres.length + tags.length + characters.length + (lib ? 1 : 0) + (src ? 1 : 0) + (anysrc ? 1 : 0);
   // The shelf is narrowed: a filter, a search or an author. The last two are not filters the panel holds, so they are
   // not in the Filters badge; but an empty grid under one is "nothing matches", never "your library is empty".
   const narrowed = activeCount > 0 || !!q || !!author;
@@ -203,12 +206,12 @@ function LibraryInner() {
     router.replace(`/library?${n.toString()}`);
   };
 
-  const condition = useMemo(() => conditionFrom(read, status, genres, lib, src, anysrc, author), [read, status, genres.join(','), lib, src, anysrc, author]);
+  const condition = useMemo(() => conditionFrom(read, status, genres, lib, src, anysrc, author, tags, characters), [read, status, genres.join(','), lib, src, anysrc, author, JSON.stringify(tags), JSON.stringify(characters)]);
   // v0.61.0: the shelf on screen as a smart list's query -- the order in force included, the account's default too.
   const shownQuery = useMemo(() => queryOfParams(params, { sort: active.key, dir }), [params, active.key, dir]);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError, isLoading, isError, isFetching, isPlaceholderData, refetch } = useInfiniteQuery({
-    queryKey: ['library', active.key, dir, read, status, genres.join(','), lib, src, anysrc, author, q],
+    queryKey: ['library', active.key, dir, read, status, genres.join(','), lib, src, anysrc, author, q, tags, characters],
     // The Downloads view shows no grid: forty covers fetched to sit unseen behind it would be the wrong work.
     enabled: view === 'series',
     initialPageParam: 0,
@@ -571,7 +574,7 @@ function LibraryInner() {
               sections slid under the bar once the page scrolled. */}
           <div className="sticky top-[var(--topbar-h)] max-h-[calc(100dvh-var(--topbar-h))] overflow-y-auto pb-8 pt-6" data-lenis-prevent>
             <LibraryFilters
-              read={read} status={status} genres={genres} lib={lib} libs={libs} mainSrc={src} anySrc={anysrc}
+              read={read} status={status} genres={genres} tags={tags} characters={characters} lib={lib} libs={libs} mainSrc={src} anySrc={anysrc}
               onSet={setParam}
             />
             {activeCount > 0 && (
@@ -704,6 +707,12 @@ function LibraryInner() {
                 {g} ×
               </button>
             ))}
+            {(['tags', 'characters'] as const).flatMap((kind) => (kind === 'tags' ? tags : characters).map((value) => (
+              <button key={`${kind}:${value}`} className="chip text-xs" aria-label={tr('Remove {name}', { name: value })}
+                onClick={() => setParam(kind, writeMetadataFilter((kind === 'tags' ? tags : characters).filter((v) => v !== value)))}>
+                {kind === 'tags' ? tr('Tags') : tr('Characters')}: {value} ×
+              </button>
+            )))}
             {narrowed && <button onClick={() => clearAll(true)} className="chip text-xs text-fog-500">{tr('Clear all')}</button>}
             <SaveListKeys query={shownQuery} listId={params.get('list') || undefined}
               suggested={suggestListName(shownQuery, { lib: (id) => libs.find((l) => l.id === id)?.name || id, source: sourceName })} />
@@ -976,7 +985,7 @@ function LibraryInner() {
             </div>
           }>
           <LibraryFilters
-            read={read} status={status} genres={genres} lib={lib} libs={libs} mainSrc={src} anySrc={anysrc}
+            read={read} status={status} genres={genres} tags={tags} characters={characters} lib={lib} libs={libs} mainSrc={src} anySrc={anysrc}
             onSet={setParam}
           />
         </Sheet>

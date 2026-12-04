@@ -108,10 +108,11 @@ test('a field commits by saving the whole object, one save at a time, and a refu
   const second = saver.save({ title: 'Renamed' });
   await tick();
   assert.equal(sent.length, 1, 'the second save went out before the first answered');
-  assert.deepEqual(Object.keys(sent[0]).sort(), ['adultExempt', 'ageRating', 'author', 'genres', 'readingDirection', 'seriesType', 'status', 'summary', 'title'],
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['adultExempt', 'ageRating', 'author', 'characters', 'genres', 'readingDirection', 'seriesType', 'status', 'summary', 'tags', 'title'],
     'a save sends only the field it changed');
   assert.deepEqual(sent[0], {
     title: 'Renamed', summary: 'A tale.', author: 'Scanned Author', status: 'COMPLETED', genres: ['Action'],
+    tags: [], characters: [],
     ageRating: null, adultExempt: false, readingDirection: null, seriesType: null,
   }, 'the first save is not the whole object as it stands when it is sent');
   answers.shift()!();
@@ -148,6 +149,7 @@ test('the fields seed from the override where one exists, exactly as the dialog 
   const plain = seedMeta(series());
   assert.deepEqual(plain, {
     title: 'Walk Tale', summary: 'A tale.', author: 'Scanned Author', status: 'Ongoing', ageRating: '', genres: ['Action'],
+    tags: [], characters: [],
     adultExempt: false, readingDirection: '', seriesType: '',
   });
   const over = seedMeta(series({
@@ -164,6 +166,7 @@ test('the fields seed from the override where one exists, exactly as the dialog 
   // A retitle sends the seeded object: the override author kept, the detected direction NOT made an override.
   assert.deepEqual(metaBody({ ...over, title: 'Renamed' }), {
     title: 'Renamed', summary: 'A tale.', author: 'Hand Author', status: 'Ongoing', genres: [], ageRating: 13, adultExempt: true, readingDirection: null, seriesType: null,
+    tags: [], characters: [],
   });
   // And the fields show it.
   const html = render('details', series({ overrides: { ...OVERRIDES, author: 'Hand Author' } }));

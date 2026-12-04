@@ -60,6 +60,7 @@ export interface SeriesMetadata {
   publisher?: string;
   genres?: string[];
   tags?: string[];
+  characters?: string[];
   ageRating?: number | null;
   language?: string;
 }
@@ -235,7 +236,7 @@ export interface Series {
   booksUnreadCount: number;
   booksInProgressCount: number;
   metadata: SeriesMetadata;
-  booksMetadata?: { summary?: string; genres?: string[]; tags?: string[] };
+  booksMetadata?: { summary?: string; genres?: string[]; tags?: string[]; characters?: string[] };
   color?: string | null;
   /**
    * What the updater's source said when it last asked. `null` means never asked, which is a different
@@ -262,6 +263,7 @@ export interface Series {
   overrides?: {
     title: string | null; summary: string | null; cover: string | null; banner: string | null;
     author: string | null; status: string | null; genres: string[] | null; ageRating: number | null;
+    tags?: string[] | null; characters?: string[] | null;
     /** "Always show": exempt from the 18+ filter (a shelf switch, not an age limit). Absent on older servers. */
     adultExempt?: boolean;
     /** The admin's reading direction for this series; null follows `detectedDirection`. Absent before v0.48.0. */

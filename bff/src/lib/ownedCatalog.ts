@@ -27,7 +27,7 @@ function page<T>(content: T[], total: number, p: number, size: number): Page<T> 
 // ⚠️ Every name here must ALSO be produced by the inner SELECT of `seriesSrcWith` below, which enumerates
 // its columns explicitly. Adding one to only one of the two makes EVERY series read fail with "column does
 // not exist" -- the series page, the library grid, search, the home rails, OPDS, all of it.
-const SERIES_COLS = 'id, title, summary, status, genres, author, age_rating, reading_direction, books_count, cover_book_id, web, created_at, latest_mtime, auto_update, library_id, library_pinned, is_private, source_chapters, source_missing, source_checked_at, source_id, lang, work_id';
+const SERIES_COLS = 'id, title, summary, status, genres, tags, characters, author, age_rating, reading_direction, books_count, cover_book_id, web, created_at, latest_mtime, auto_update, library_id, library_pinned, is_private, source_chapters, source_missing, source_checked_at, source_id, lang, work_id';
 
 /**
  * The one place a series is read from.
@@ -49,6 +49,7 @@ const seriesSrcWith = (gate: Gate, ctx: ViewCtx, p: Params, alias: string) => `(
          -- both were empty (v0.73.0, lib/autoDetailsSql.ts) -- below the scan, so it never hides a scanned value.
          ${summaryOf('o', 's', 'sad')} AS summary,
          COALESCE(o.status, s.status) AS status, ${genresOf('o', 's', 'sad')} AS genres,
+         COALESCE(o.tags, s.tags) AS tags, COALESCE(o.characters, s.characters) AS characters,
          ${authorOf('o', 's', 'sad')} AS author,
          COALESCE(o.age_rating, s.age_rating) AS age_rating,
          -- The admin's direction, else what the evidence said (lib/readingDirection.ts), else NULL: unknown.
@@ -150,14 +151,15 @@ function seriesDto(r: any) {
       author: r.author ?? '',
       publisher: r.author ?? '',
       genres,
-      tags: [],
+      tags: r.tags ?? [],
+      characters: r.characters ?? [],
       ageRating: r.age_rating ?? null,
       // The language the series is in (v0.52.0): its own, else its main source's, else the server's unstated
       // language -- what Komga's `metadata.language` tells Mihon, and what the series page names. Was 'en' for
       // every series.
       language: effectiveLang(r.lang, r.source_id),
     },
-    booksMetadata: { summary, genres, tags: [] },
+    booksMetadata: { summary, genres, tags: r.tags ?? [], characters: r.characters ?? [] },
     // v0.52.0 (#72): the series' language, and the work it is a language edition of, or null on its own
     // (lib/editions.ts). enrichSeries adds which other editions this viewer may browse.
     lang: effectiveLang(r.lang, r.source_id),
@@ -307,6 +309,15 @@ function condSqlOf(cond: any, params: any[], hasUser: boolean): string {
     params.push(String(cond.genre.value));
     const ex = `EXISTS (SELECT 1 FROM unnest(genres) AS g WHERE lower(g) = lower($${params.length}))`;
     return cond.genre.operator === 'isNot' ? `NOT ${ex}` : ex;
+  }
+  for (const [predicate, column] of [['tag', 'tags'], ['character', 'characters']] as const) {
+    const leaf = cond[predicate];
+    if (leaf && leaf.value != null) {
+      if (leaf.operator != null && !['is', 'isNot'].includes(leaf.operator)) throw new UnsupportedFilter(predicate);
+      params.push(String(leaf.value).trim());
+      const ex = `EXISTS (SELECT 1 FROM unnest(${column}) AS value WHERE lower(btrim(value)) = lower($${params.length}))`;
+      return leaf.operator === 'isNot' ? `NOT ${ex}` : ex;
+    }
   }
 
   // Which library. `visible()` has already narrowed the source to what this viewer may open, so naming a
@@ -568,7 +579,19 @@ const total = async (ctx: ViewCtx, where = 'TRUE', p = new Params(), cte = '', f
     p.values as any[],
   ))?.c ?? 0;
 
+/** Names offered by the filters and editor, from this viewer's browsable, override-aware shelf only. */
+async function metadataNames(ctx: ViewCtx, column: 'tags' | 'characters'): Promise<string[]> {
+  const p = new Params();
+  const src = browseSrc(ctx, p);
+  return (await q<{ label: string }>(
+    `SELECT min(btrim(value)) AS label FROM ${src}, unnest(sv.${column}) AS value
+      WHERE btrim(value) <> '' GROUP BY lower(btrim(value)) ORDER BY lower(btrim(value))`, p.values as any[],
+  )).map((r) => r.label);
+}
+
 export const owned = {
+  tags: (ctx: ViewCtx) => metadataNames(ctx, 'tags'),
+  characters: (ctx: ViewCtx) => metadataNames(ctx, 'characters'),
   libraries: async (ctx: ViewCtx) => {
     const rows = await q<{ id: string; name: string; age_rating: number | null; owner_user_id: string | null }>(
       'SELECT id, name, age_rating, owner_user_id FROM libraries ORDER BY sort_order, name');

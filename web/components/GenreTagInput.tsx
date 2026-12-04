@@ -9,7 +9,9 @@ import { t as tr } from '@/lib/i18n';
 import { IcX } from './icons';
 import { suggestGenres, withGenre } from '@/lib/genreTags';
 
-export function GenreTagInput({ genres, onChange, id }: { genres: string[]; onChange: (next: string[]) => void; id?: string }) {
+export function GenreTagInput({ genres, onChange, id, kind = 'genres' }: {
+  genres: string[]; onChange: (next: string[]) => void; id?: string; kind?: 'genres' | 'tags' | 'characters';
+}) {
   const auto = useId();
   const fid = id ?? auto;
   const listId = `${fid}-list`;
@@ -17,15 +19,16 @@ export function GenreTagInput({ genres, onChange, id }: { genres: string[]; onCh
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
   const known = useQuery({
-    queryKey: ['genre-names'], staleTime: 10 * 60_000,
-    queryFn: () => api<{ content: string[] }>('/api/genres').then((r) => (Array.isArray(r.content) ? r.content : [])),
+    queryKey: kind === 'genres' ? ['genre-names'] : ['library', 'metadata-names', kind], staleTime: 10 * 60_000,
+    queryFn: () => (kind === 'genres' ? api<{ content: string[] }>('/api/genres') : api<{ content: string[] }>(`/api/${kind}`))
+      .then((r) => (Array.isArray(r.content) ? r.content : [])),
   });
   const suggestions = useMemo(() => suggestGenres(draft, known.data ?? [], genres), [draft, known.data, genres]);
 
   const add = (raw: string) => {
     setDraft(''); setActive(-1); setOpen(false);
     const next = withGenre(genres, raw, known.data ?? []);
-    if (next !== genres) onChange(next);
+    if (next !== genres && next.length <= (kind === 'genres' ? 50 : 100)) onChange(next);
   };
 
   return (
@@ -40,12 +43,13 @@ export function GenreTagInput({ genres, onChange, id }: { genres: string[]; onCh
             </button>
           </span>
         ))}
-        <input id={fid} value={draft} dir="auto" maxLength={60} placeholder={tr('Add a genre…')}
+        <input id={fid} value={draft} dir="auto" maxLength={kind === 'genres' ? 60 : 120}
+          placeholder={kind === 'genres' ? tr('Add a genre…') : kind === 'tags' ? tr('Add a tag…') : tr('Add a character…')}
           role="combobox" aria-expanded={open && suggestions.length > 0} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           className="min-w-[8rem] flex-1 bg-transparent px-1.5 py-1 text-sm text-fog-50 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 placeholder:text-fog-500"
           onChange={(e) => {
-            if (e.target.value.endsWith(',')) { add(e.target.value); return; }
+            if (kind === 'genres' && e.target.value.endsWith(',')) { add(e.target.value); return; }
             setDraft(e.target.value); setActive(-1); setOpen(true);
           }}
           onFocus={() => setOpen(true)}

@@ -63,5 +63,22 @@
         { "authorName": { "operator": "is", "value": "Elf Toon" } }
       ]
     }
+  },
+  {
+    "name": "tags and characters combine with other Library filters",
+    "params": "genres=Action&tags=Found+family,Time+travel&characters=Goku&sort=az",
+    "query": { "v": 1, "genres": ["Action"], "tags": ["Found family", "Time travel"], "characters": ["Goku"], "sort": "az" },
+    "condition": { "allOf": [
+      { "genre": { "operator": "is", "value": "Action" } },
+      { "tag": { "operator": "is", "value": "Found family" } },
+      { "tag": { "operator": "is", "value": "Time travel" } },
+      { "character": { "operator": "is", "value": "Goku" } }
+    ] }
+  },
+  {
+    "name": "character names can contain commas",
+    "params": "characters=%5B%22Goku%2C%20Son%22%5D&sort=updated",
+    "query": { "v": 1, "characters": ["Goku, Son"], "sort": "updated" },
+    "condition": { "allOf": [{ "character": { "operator": "is", "value": "Goku, Son" } }] }
   }
 ]

@@ -8,6 +8,7 @@ import { Img } from '@/components/ui';
 import { IcCheck, IcChevronRight } from '@/components/icons';
 import { SourceIcon } from '@/components/SourcePicker';
 import { keys, t as tr } from '@/lib/i18n';
+import { writeMetadataFilter } from '@/lib/metadataFilters';
 
 /**
  * Every way to narrow the library, in one place, as labelled sections.
@@ -257,10 +258,50 @@ function GenreRow({ facet, on, onToggle }: { facet: GenreFacet; on: boolean; onT
   return <FilterOption on={on} onPick={onToggle} lead={mosaic} label={facet.label} count={facet.series ?? null} />;
 }
 
-export function LibraryFilters({ read, status, genres, lib, libs, mainSrc, anySrc, onSet }: {
+function MetadataFilter({ kind, values, fold, onSet }: {
+  kind: 'tags' | 'characters'; values: string[]; fold: Fold; onSet: (k: string, v: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [all, setAll] = useState(false);
+  const { data, isError } = useQuery({
+    queryKey: ['library', 'metadata-names', kind],
+    queryFn: () => api<{ content: string[] }>(`/api/${kind}`).then((r) => r.content ?? []),
+    staleTime: 10 * 60_000,
+  });
+  const title = kind === 'tags' ? tr('Tags') : tr('Characters');
+  const isOn = (name: string) => values.some((v) => sameGenre(v, name));
+  // Keep active values available even when no visible series has them any more.
+  const names = [...(data ?? []), ...values.filter((v) => !(data ?? []).some((n) => sameGenre(v, n)))];
+  const matched = names.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = all || query.trim() ? matched : matched.filter((name, i) => i < GENRE_HEAD || isOn(name));
+  const searchLabel = kind === 'tags' ? tr('Find a tag') : tr('Find a character');
+  return (
+    <FilterSection id={kind} fold={fold}
+      title={<>{title}{values.length > 1 && <span className="ms-1 normal-case tracking-normal">{tr('(all of them)')}</span>}</>}
+      picked={values.join(', ') || undefined}>
+      {names.length > GENRE_SEARCHABLE && <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+        placeholder={searchLabel} aria-label={searchLabel} className="field mb-2 w-full py-1.5 text-xs" />}
+      {shown.map((name) => (
+        <FilterOption key={name.toLowerCase()} on={isOn(name)} label={name} lead={<Glyph k="NONE" />}
+          onPick={() => onSet(kind, writeMetadataFilter(isOn(name) ? values.filter((v) => !sameGenre(v, name)) : [...values, name]))} />
+      ))}
+      {!data && <p className="text-xs text-fog-500">{isError ? tr('Could not load filters') : tr('Loading…')}</p>}
+      {data && !shown.length && <p className="text-xs text-fog-500">{query.trim() ? tr('No matches')
+        : kind === 'tags' ? tr('Add tags in a series’ Edit details to filter by them here.')
+          : tr('Add characters in a series’ Edit details to filter by them here.')}</p>}
+      {matched.length > shown.length && <button type="button" onClick={() => setAll(true)} className="mt-1 px-1.5 text-xs text-accent">
+        {tr('Show all')} ({matched.length - shown.length})
+      </button>}
+    </FilterSection>
+  );
+}
+
+export function LibraryFilters({ read, status, genres, tags = [], characters = [], lib, libs, mainSrc, anySrc, onSet }: {
   read: string;
   status: string;
   genres: string[];
+  tags?: string[];
+  characters?: string[];
   lib: string;
   libs: LibraryRow[];
   /** The `src` URL param: only series ADDED from this source, or NO_SOURCE: the series with no main source. */
@@ -370,6 +411,9 @@ export function LibraryFilters({ read, status, genres, lib, libs, mainSrc, anySr
           ))}
         </FilterSection>
       )}
+
+      <MetadataFilter kind="tags" values={tags} fold={fold} onSet={onSet} />
+      <MetadataFilter kind="characters" values={characters} fold={fold} onSet={onSet} />
 
       <FilterSection id="genres" fold={fold}
         title={<>{tr('Genres')}{genres.length > 1 && <span className="ms-1 normal-case tracking-normal">{tr('(all of them)')}</span>}</>}

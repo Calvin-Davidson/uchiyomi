@@ -44,6 +44,8 @@ export const smartQuery = z.object({
   read: z.enum(['UNREAD', 'IN_PROGRESS', 'READ']).optional(),
   status: z.string().min(1).max(40).optional(),
   genres: z.array(z.string().min(1).max(60)).max(20).optional(),
+  tags: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+  characters: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
   lib: z.string().min(1).max(120).optional(),
   src: z.string().min(1).max(120).optional(),
   anysrc: z.string().min(1).max(120).optional(),
@@ -75,6 +77,8 @@ export function conditionOf(q: SmartQuery): { allOf: unknown[] } | undefined {
   if (q.status) all.push({ status: { operator: 'is', value: q.status } });
   for (const g of q.genres ?? []) all.push({ genre: { operator: 'is', value: g } });
   if (q.author) all.push({ authorName: { operator: 'is', value: q.author } });
+  for (const tag of q.tags ?? []) all.push({ tag: { operator: 'is', value: tag } });
+  for (const character of q.characters ?? []) all.push({ character: { operator: 'is', value: character } });
   return all.length ? { allOf: all } : undefined;
 }
 

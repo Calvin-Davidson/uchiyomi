@@ -847,6 +847,11 @@ CREATE TABLE IF NOT EXISTS series_overrides (
 ALTER TABLE series_overrides ADD COLUMN IF NOT EXISTS author text;
 ALTER TABLE series_overrides ADD COLUMN IF NOT EXISTS status text;
 ALTER TABLE series_overrides ADD COLUMN IF NOT EXISTS genres text[];
+-- Tags and characters have their own filters. NULL inherits the scan; an empty override clears the field.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS tags text[] NOT NULL DEFAULT '{}';
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS characters text[] NOT NULL DEFAULT '{}';
+ALTER TABLE series_overrides ADD COLUMN IF NOT EXISTS tags text[];
+ALTER TABLE series_overrides ADD COLUMN IF NOT EXISTS characters text[];
 
 -- per-user token for OPDS clients (used as the HTTP Basic password); one token per user, regenerate overwrites
 CREATE TABLE IF NOT EXISTS opds_tokens (

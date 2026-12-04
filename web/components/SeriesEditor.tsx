@@ -321,6 +321,8 @@ function DetailsPane({ meta, save }: { meta: SeriesMeta; save: (p: Partial<Serie
         onSave={(author) => save({ author })} />
       <StatusRow value={meta.status} onSave={(status) => save({ status })} />
       <GenresRow genres={meta.genres} onSave={(genres) => save({ genres })} />
+      <MetadataNamesRow kind="tags" values={meta.tags} onSave={(tags) => save({ tags })} />
+      <MetadataNamesRow kind="characters" values={meta.characters} onSave={(characters) => save({ characters })} />
     </>
   );
 }
@@ -418,10 +420,22 @@ function StatusRow({ value, onSave }: { value: string; onSave: (v: string) => Pr
   );
 }
 
-/**
- * Genres as chips: Enter or a comma adds one, Backspace in an empty field takes the last off, and each change saves.
- * A genre is a set member -- "action" beside "Action" is one -- as the route stores them.
- */
+/** Tags and character names share the genre editor's suggestions and autosave behavior. */
+function MetadataNamesRow({ kind, values, onSave }: {
+  kind: 'tags' | 'characters'; values: string[]; onSave: (values: string[]) => Promise<void>;
+}) {
+  const { run } = useAutosave();
+  const fid = useId();
+  return (
+    <Row label={kind === 'tags' ? tr('Tags') : tr('Characters')} htmlFor={fid} stacked
+      help={kind === 'tags' ? tr('Add themes or labels to filter by in the Library. Press Enter to add each tag.')
+        : tr('Add character names to find series they appear in. Press Enter to add each name.')}>
+      <GenreTagInput id={fid} kind={kind} genres={values} onChange={(next) => { void run(() => onSave(next)); }} />
+    </Row>
+  );
+}
+
+/** Genres use Enter or a comma to add a value; each change saves. */
 function GenresRow({ genres, onSave }: { genres: string[]; onSave: (g: string[]) => Promise<void> }) {
   const { run } = useAutosave();
   const fid = useId();

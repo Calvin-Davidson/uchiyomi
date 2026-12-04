@@ -1,5 +1,6 @@
 'use client';
 import { publicServerURL } from '@/lib/native';
+import { SeriesMetadataLinks } from '@/components/SeriesMetadataLinks';
 import { ScrollRail, CARD_RAIL } from '@/components/ScrollRail';
 import { Children, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -2200,6 +2201,7 @@ function SeriesInner() {
           {series && <div className="hidden lg:block"><RatingsPanel anilist={series.yomi?.anilist} rating={rating} onRate={rate} className="max-w-[440px]" /></div>}
           <div className="hidden lg:block"><SupplyLine parts={supplyWide} loaded={supplyLoaded} wide onOpen={() => setSourcesOpen(true)} /></div>
           {Genres}
+          <SeriesMetadataLinks tags={meta?.tags} characters={meta?.characters} />
           {series && <OtherTitles seriesId={id} shown={title} />}
           {Summary}
           {Chapters}

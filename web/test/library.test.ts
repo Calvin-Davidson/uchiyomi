@@ -533,9 +533,9 @@ test('src is the main source and anysrc any source, from the URL to the search, 
   assert.equal(pushed.anySource, 'anysrc -> anysrc', 'anysrc is not any source');
   assert.match(page, /const src = params\.get\('src'\) \|\| '';\s*const anysrc = params\.get\('anysrc'\) \|\| '';/, 'the URL params are read into the wrong names');
   // v0.100.0 (#338): the author (by name) follows them.
-  assert.match(page, /useMemo\(\(\) => conditionFrom\(read, status, genres, lib, src, anysrc, author\), \[read, status, genres\.join\(','\), lib, src, anysrc, author\]\)/,
+  assert.match(page, /useMemo\(\(\) => conditionFrom\(read, status, genres, lib, src, anysrc, author, tags, characters\), \[read, status, genres\.join\(','\), lib, src, anysrc, author, JSON\.stringify\(tags\), JSON\.stringify\(characters\)\]\)/,
     'the condition memo does not carry both source filters, in order');
-  assert.match(page, /queryKey: \['library', active\.key, dir, read, status, genres\.join\(','\), lib, src, anysrc, author, q\],/, "the grid's key does not carry the source filters");
+  assert.match(page, /queryKey: \['library', active\.key, dir, read, status, genres\.join\(','\), lib, src, anysrc, author, q, tags, characters\],/, "the grid's key does not carry the source filters");
   assert.match(page, /const activeCount = [^;]*\+ \(src \? 1 : 0\) \+ \(anysrc \? 1 : 0\);/, 'the badge does not count the source filters');
   // The writing side: Main source's chips set `src` and count `main`, Any source's set `anysrc` and count `any`, and
   // both placements of the panel are handed both values; each active chip clears its own param.

@@ -431,7 +431,7 @@ export default async function komgaCompatRoutes(app: FastifyInstance) {
   // whole sheet fails if any one of them does not parse. All through browsable(): a count or a name from a
   // library this viewer cannot open is a disclosure.
   app.get('/api/v1/genres', async (req) => owned.genres(vc(req)));
-  app.get('/api/v1/tags', async () => []);
+  app.get('/api/v1/tags', async (req) => owned.tags(vc(req)));
   app.get('/api/v1/publishers', async () => []);
   app.get('/api/v1/authors', async (req) => {
     const p = new Params();

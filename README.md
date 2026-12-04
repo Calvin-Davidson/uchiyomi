@@ -124,7 +124,9 @@ sites' terms and your local law.
 - **A Library you can find things in** — search it by title or author, one **Sort** menu where every order runs
   both ways (newest, recently read, most popular and top rated on AniList, your own stars, most chapters, A–Z),
   **Comfortable, Compact or List**, covers that show how far you are, and filters (read state, status, source,
-  format, genres) in rows that fold. Tap an author on a series page to see everything of theirs you have.
+  format, genres, tags and characters) in rows that fold. Tags and characters import from ComicInfo or can be
+  added in **Edit details**; tap one on a series page to find matching series, or combine them in a saved smart list.
+  Tap an author on a series page to see everything of theirs you have.
 - **Library management** — several libraries, each over as many folders as you like, *Select all* with bulk
   fetch and removal, editable metadata that survives a rescan, merge (each chapter kept once), delete, restore
   and forget, and *Rescan everything* for files changed behind its back. Optionally, a series with no description,

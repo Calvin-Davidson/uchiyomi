@@ -190,6 +190,8 @@ export default async function catalogRoutes(app: FastifyInstance) {
   // No re-sort. SQL already ordered these by the database collation; sorting again in JS is byte order, so
   // every lowercase genre jumped to the end of the grid after every uppercase one.
   app.get('/api/genres', async (req) => ({ content: await komga.genres(vc(req)) }));
+  app.get('/api/tags', async (req) => ({ content: await komga.tags(vc(req)) }));
+  app.get('/api/characters', async (req) => ({ content: await komga.characters(vc(req)) }));
 
   // The same list, with the numbers and the cover ids the browse page needs to be worth looking at.
   //
@@ -515,9 +517,10 @@ export default async function catalogRoutes(app: FastifyInstance) {
     // apply admin metadata overrides (title/summary shown here; cover/banner are handled by the image server)
     const ov = await one<{ title: string | null; summary: string | null; cover: string | null; banner: string | null;
                           author: string | null; status: string | null; genres: string[] | null;
+                          tags: string[] | null; characters: string[] | null;
                           age_rating: number | null; adult_exempt: boolean | null; reading_direction: string | null;
                           series_type: string | null; v: string }>(
-      `SELECT title, summary, cover, banner, author, status, genres, age_rating, adult_exempt, reading_direction, series_type,
+      `SELECT title, summary, cover, banner, author, status, genres, tags, characters, age_rating, adult_exempt, reading_direction, series_type,
               EXTRACT(EPOCH FROM updated_at) * 1000 AS v FROM series_overrides WHERE series_id = $1`,
       [id],
     );
@@ -534,6 +537,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
       // write back a blank and clear the very override the user opened the modal to keep
       out.overrides = { title: ov.title, summary: ov.summary, cover: ov.cover, banner: ov.banner,
                         author: ov.author, status: ov.status, genres: ov.genres, ageRating: ov.age_rating,
+                        tags: ov.tags, characters: ov.characters,
                         adultExempt: ov.adult_exempt === true, readingDirection: ov.reading_direction,
                         seriesType: ov.series_type };
       // The edit modal seeds from the override where one exists, so the effective rating has to reflect it

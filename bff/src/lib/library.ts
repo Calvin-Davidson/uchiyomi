@@ -18,6 +18,7 @@ import { typeFromGenres, SERIES_TYPE_FROM } from './seriesTypeSignals';
 import { reconcileListingProgress } from './listingProgress';
 import { holdsRaw, isRange } from './chapterRanges';
 import { cleanGenres } from './genres';
+import { normalizeNames } from './metadataNames';
 import { setAsideByRoot, stillSetAside, type SetAsideFile } from './setAside';
 
 // node-stream-zip reads the central directory only (cheap) and can stream a single entry.
@@ -76,6 +77,17 @@ function field(xml: string, tag: string): string | null {
   // allow an optional XML namespace prefix, e.g. <ty:PublishingStatusTachiyomi>
   const m = xml.match(new RegExp(`<(?:\\w+:)?${tag}\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, 'i'));
   return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').replace(XML_FORBIDDEN, '').trim() : null;
+}
+
+/** ComicInfo lists use commas. Decode XML entities so the names remain readable and filterable. */
+export function comicInfoNames(xml: string, tag: 'Tags' | 'Characters'): string[] {
+  const value = (field(xml, tag) ?? '').replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (entity) => {
+    const named: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
+    if (named[entity.toLowerCase()]) return named[entity.toLowerCase()];
+    const n = entity[2].toLowerCase() === 'x' ? parseInt(entity.slice(3, -1), 16) : Number(entity.slice(2, -1));
+    return n >= 32 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '';
+  });
+  return normalizeNames(value.split(','));
 }
 // Some source pages leak an inline <style>/<script> block into the summary. Detect CSS/JS so a garbage
 // ComicInfo can never become a series description (a lone stray brace in real prose is fine).
@@ -266,7 +278,7 @@ async function rarExtract(ex: any, name: string, cap?: number): Promise<Buffer> 
  * that changes -- a field read differently, a cleaning step like v0.55.5's cleanGenres -- and every folder's first
  * archive is read again on the next scan, as a data migration would have to otherwise.
  */
-const COMICINFO_READ = 1;
+const COMICINFO_READ = 2;
 
 /**
  * What a scan stores of the file it read a series' ComicInfo from (lib_series.info_read, v0.55.7): JSON, so no file name
@@ -1086,10 +1098,11 @@ async function scanOnce(): Promise<ScanResult> {
               // reassigned, made the conflict target miss and mint a second row with a new id -- which is
               // the one thing that strands everyone's reading progress. Reassignment is a deliberate UPDATE.
               `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, age_rating,
-                                       reading_direction, reading_direction_from, scanned_at, info_read, owner_user_id, is_private)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now(), $15,$16,$17)
+                                       reading_direction, reading_direction_from, scanned_at, info_read, owner_user_id, is_private, tags, characters)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now(), $15,$16,$17,$18,$19)
                ON CONFLICT (library_id, folder) DO UPDATE SET source=EXCLUDED.source, title=EXCLUDED.title, summary=EXCLUDED.summary,
                  author=EXCLUDED.author, status=EXCLUDED.status, genres=EXCLUDED.genres, web=EXCLUDED.web,
+                 tags=EXCLUDED.tags, characters=EXCLUDED.characters,
                  -- Never overwrite a rating we have with one we do not: a chapter whose ComicInfo omits
                  -- AgeRating must not silently un-rate a series a previous scan or an admin rated.
                  age_rating=COALESCE(EXCLUDED.age_rating, lib_series.age_rating),
@@ -1113,6 +1126,7 @@ async function scanOnce(): Promise<ScanResult> {
                 directionFromComicInfo(field(firstXml, 'Manga')) ? 'comicinfo' : null,
                 read.ok ? infoRead : null,
                 known?.owner_user_id ?? privateScope?.ownerUserId ?? null, known?.is_private ?? !!privateScope,
+                comicInfoNames(firstXml, 'Tags'), comicInfoNames(firstXml, 'Characters'),
               ],
             );
             id = rows[0].id;

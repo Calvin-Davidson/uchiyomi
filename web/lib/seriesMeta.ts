@@ -18,6 +18,8 @@ export interface SeriesMeta {
   /** A minimum age as a string, or '' for "whatever the files said". */
   ageRating: string;
   genres: string[];
+  tags: string[];
+  characters: string[];
   /** "Always show": kept on the shelf while "Show 18+" is off. */
   adultExempt: boolean;
   /** One of Komga's four, or '' for automatic. */
@@ -50,6 +52,8 @@ export function seedMeta(series: Series): SeriesMeta {
     // everyone -- so setting one opts a title IN to being filtered, never the rest of the library out.
     ageRating: o?.ageRating != null ? String(o.ageRating) : m?.ageRating != null ? String(m.ageRating) : '',
     genres: o?.genres ?? m?.genres ?? [],
+    tags: o?.tags ?? m?.tags ?? [],
+    characters: o?.characters ?? m?.characters ?? [],
     adultExempt: o?.adultExempt === true,
     readingDirection: o?.readingDirection ?? '',
     // The override only, for the reason the direction is: the detected type must stay free to improve.
@@ -65,6 +69,8 @@ export function metaBody(m: SeriesMeta) {
     author: m.author,
     status: m.status,
     genres: m.genres,
+    tags: m.tags,
+    characters: m.characters,
     ageRating: m.ageRating === '' ? null : Number(m.ageRating),
     adultExempt: m.adultExempt,
     // '' is automatic and goes up as null, which the route reads as "clear the override".

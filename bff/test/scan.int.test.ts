@@ -38,7 +38,7 @@ let q: Q;
 let persistScan: () => Promise<{ series: number; books: number; ms: number }>;
 
 /** A minimal but genuinely valid CBZ: one page plus a ComicInfo.xml the scanner can parse. */
-async function writeCbz(abs: string, opts: { series?: string; number?: number; pages?: number; pixel?: string; genre?: string } = {}) {
+async function writeCbz(abs: string, opts: { series?: string; number?: number; pages?: number; pixel?: string; genre?: string; tags?: string; characters?: string } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const AdmZip = require('adm-zip');
   const zip = new AdmZip();
@@ -53,6 +53,7 @@ async function writeCbz(abs: string, opts: { series?: string; number?: number; p
         `<?xml version="1.0"?><ComicInfo><Series>${opts.series}</Series>` +
           `<Number>${opts.number ?? 1}</Number><Writer>A. Writer</Writer>` +
           `<Genre>${opts.genre ?? 'Action, Drama'}</Genre><Web>https://example.invalid/x</Web>` +
+          `<Tags>${opts.tags ?? ''}</Tags><Characters>${opts.characters ?? ''}</Characters>` +
           `<Summary>A summary.</Summary></ComicInfo>`,
       ),
     );
@@ -407,4 +408,26 @@ test('persistScan: chapter numbers come from the filename, decimals included', {
   const s = await oneSeries(`${src}/Numbering`);
   const books = await booksOf(s.id);
   assert.deepEqual(books.map((b) => Number(b.number)).sort((a, b) => a - b), [1, 2.5, 10]);
+});
+
+test('persistScan imports tags and characters and keeps manual edits across retagging', { skip }, async () => {
+  const file = chapter(ROOT_A, 'T!labels', 'Names', 'Chapter 1.cbz');
+  await writeCbz(file, { series: 'Names', tags: ' Found family, found FAMILY, Sci &amp; Fi ', characters: ' Goku, Vegeta, goku ' });
+  await persistScan();
+  const s = await oneSeries('T!labels/Names');
+  assert.deepEqual(s.tags, ['Found family', 'Sci & Fi']);
+  assert.deepEqual(s.characters, ['Goku', 'Vegeta']);
+  const { owned } = await import('../src/lib/ownedCatalog');
+  const { SYSTEM_CTX } = await import('../src/lib/visibility');
+  await q('INSERT INTO series_overrides (series_id, tags, characters) VALUES ($1, $2, $3)', [s.id, ['Adventure'], []]);
+  await writeCbz(file, { series: 'Names', tags: 'Retagged', characters: 'Someone else' });
+  const { utimes } = await import('fs/promises');
+  const later = new Date(Date.now() + 10_000);
+  await utimes(file, later, later);
+  await persistScan();
+  const raw = await oneSeries('T!labels/Names');
+  assert.deepEqual(raw.tags, ['Retagged']);
+  const dto = await owned.series(SYSTEM_CTX, s.id);
+  assert.deepEqual(dto.metadata.tags, ['Adventure']);
+  assert.deepEqual(dto.metadata.characters, []);
 });

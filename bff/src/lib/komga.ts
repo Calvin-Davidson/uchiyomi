@@ -72,6 +72,7 @@ export const komga = {
   libraries: () => komgaJson<any[]>('/api/v1/libraries'),
 
   genres: () => komgaJson<string[]>('/api/v1/genres'),
+  tags: () => komgaJson<string[]>('/api/v1/tags'),
 
   seriesNew: (page = 0, size = 20, libraryId?: string) =>
     komgaJson<Page<any>>(

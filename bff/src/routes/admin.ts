@@ -6,6 +6,7 @@ import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { q, one, tx } from '../lib/db';
+import { normalizeNames } from '../lib/metadataNames';
 import { postingOrderSeries, POSTING_ORDER_REFUSAL } from '../lib/numbering';
 import numberingRoutes from './numbering';
 import { lastNumber } from '../lib/chapterRanges';
@@ -2539,6 +2540,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       author: z.string().max(300).nullish(),
       status: z.string().max(60).nullish(),
       genres: z.array(z.string().min(1).max(60)).max(50).nullish(),
+      tags: z.array(z.string().trim().min(1).max(120)).max(100).nullish(),
+      characters: z.array(z.string().trim().min(1).max(120)).max(100).nullish(),
       // A minimum age, or null to fall back to whatever ComicInfo said. See lib/ageRating.ts.
       ageRating: z.number().int().min(0).max(18).nullish(),
       /**
@@ -2572,16 +2575,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     // spelling, preserve order. null means "inherit what was scanned"; [] means "cleared on purpose", and
     // COALESCE in SERIES_SRC treats those two differently, which is the whole point of the distinction.
     const normGenres = (v: string[] | null | undefined): string[] | null => {
-      if (v == null) return null;
-      const seen = new Set<string>();
-      const out: string[] = [];
-      for (const g of v) {
-        const t = g.trim();
-        if (!t || seen.has(t.toLowerCase())) continue;
-        seen.add(t.toLowerCase());
-        out.push(t);
-      }
-      return out;
+      return v == null ? null : normalizeNames(v);
     };
     // Every column is written on every call, so the client must send the whole object. The edit modal
     // already holds all six fields; a partial PUT would silently clear the ones it omitted.
@@ -2597,17 +2591,20 @@ export default async function adminRoutes(app: FastifyInstance) {
     const type = isKnownSeriesType(b.data.seriesType) ? b.data.seriesType : null;
     await tx(async (qq) => {
       await qq(
-        `INSERT INTO series_overrides (series_id, title, summary, author, status, genres, age_rating, adult_exempt, reading_direction, series_type, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $12, now())
+        `INSERT INTO series_overrides (series_id, title, summary, author, status, genres, age_rating, adult_exempt, reading_direction, series_type, tags, characters, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $12, $14, $16, now())
          ON CONFLICT (series_id) DO UPDATE SET title = $2, summary = $3, author = $4, status = $5,
            genres = $6, age_rating = $7,
            adult_exempt = COALESCE($8, series_overrides.adult_exempt),
            reading_direction = CASE WHEN $9::boolean THEN $10 ELSE series_overrides.reading_direction END,
            series_type = CASE WHEN $11::boolean THEN $12 ELSE series_overrides.series_type END,
+           tags = CASE WHEN $13::boolean THEN $14 ELSE series_overrides.tags END,
+           characters = CASE WHEN $15::boolean THEN $16 ELSE series_overrides.characters END,
            updated_at = now()`,
         [id, norm(b.data.title), norm(b.data.summary), norm(b.data.author), norm(b.data.status),
          normGenres(b.data.genres), b.data.ageRating ?? null, b.data.adultExempt ?? null,
-         sentDirection, b.data.readingDirection ?? null, sentType, type],
+         sentDirection, b.data.readingDirection ?? null, sentType, type,
+         b.data.tags !== undefined, normGenres(b.data.tags), b.data.characters !== undefined, normGenres(b.data.characters)],
       );
       // The 18+ rating is the WORK's (v0.52.0, #72): written onto every other language edition in the same
       // transaction, so a capped account can never open the Spanish copy of a work rated 18+ in English, nor the 18+

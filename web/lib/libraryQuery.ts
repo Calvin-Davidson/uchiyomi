@@ -8,6 +8,7 @@
 // Pure, so it is unit-tested (test/v610Lists.test.ts) rather than looked for in a browser.
 import { t as tr } from './i18n';
 import { SORTS, naturalDir, validDir, type SortDir } from './librarySort';
+import { readMetadataFilter, writeMetadataFilter } from './metadataFilters';
 import { NO_SOURCE, READ_STATES, STATUSES } from '@/components/LibraryFilters';
 
 /** A smart list's query: the Library URL's parameters (bff lib/smartLists.ts smartQuery, which refuses anything else). */
@@ -17,6 +18,8 @@ export interface SmartQuery {
   read?: 'UNREAD' | 'IN_PROGRESS' | 'READ';
   status?: string;
   genres?: string[];
+  tags?: string[];
+  characters?: string[];
   lib?: string;
   src?: string;
   anysrc?: string;
@@ -27,7 +30,7 @@ export interface SmartQuery {
 }
 
 /** Build the condition tree from the URL. Empty means no condition at all, which needs no user context. */
-export function conditionFrom(read: string, status: string, genres: string[], lib: string, src = '', anysrc = '', author = '') {
+export function conditionFrom(read: string, status: string, genres: string[], lib: string, src = '', anysrc = '', author = '', tags: string[] = [], characters: string[] = []) {
   const all: any[] = [];
   if (lib) all.push({ libraryId: { operator: 'is', value: lib } });
   // The two source filters (bff ownedCatalog condSql): the source a series was added from, and any source
@@ -42,12 +45,14 @@ export function conditionFrom(read: string, status: string, genres: string[], li
   // v0.100.0 (#338): a whole name in any of its spellings (bff lib/ownedCatalog.ts resolveAuthorNames), never `author`,
   // which matches any fragment of the line ("Oh" inside "John Oh").
   if (author) all.push({ authorName: { operator: 'is', value: author } });
+  for (const tag of tags) all.push({ tag: { operator: 'is', value: tag } });
+  for (const character of characters) all.push({ character: { operator: 'is', value: character } });
   return all.length ? { allOf: all } : undefined;
 }
 
 /** The condition tree of a saved query: what the Library asked when it was saved. */
 export const conditionOfQuery = (q: SmartQuery) =>
-  conditionFrom(q.read ?? '', q.status ?? '', q.genres ?? [], q.lib ?? '', q.src ?? '', q.anysrc ?? '', q.author ?? '');
+  conditionFrom(q.read ?? '', q.status ?? '', q.genres ?? [], q.lib ?? '', q.src ?? '', q.anysrc ?? '', q.author ?? '', q.tags, q.characters);
 
 const READS = new Set(['UNREAD', 'IN_PROGRESS', 'READ']);
 const validSort = (v: unknown): v is string => typeof v === 'string' && SORTS.some((s) => s.key === v);
@@ -63,6 +68,8 @@ export function queryOfParams(params: URLSearchParams, shown?: { sort?: string; 
   const dir = shown?.dir ?? (validDir(get('dir')) ? (get('dir') as SortDir) : undefined);
   const natural = naturalDir(SORTS.find((s) => s.key === sort)!);
   const genres = get('genres').split(',').map((g) => g.trim()).filter(Boolean);
+  const tags = readMetadataFilter(params.get('tags'));
+  const characters = readMetadataFilter(params.get('characters'));
   const read = get('read');
   return {
     v: 1,
@@ -70,6 +77,8 @@ export function queryOfParams(params: URLSearchParams, shown?: { sort?: string; 
     ...(READS.has(read) ? { read: read as SmartQuery['read'] } : {}),
     ...(get('status') ? { status: get('status') } : {}),
     ...(genres.length ? { genres } : {}),
+    ...(tags.length ? { tags } : {}),
+    ...(characters.length ? { characters } : {}),
     ...(get('lib') ? { lib: get('lib') } : {}),
     ...(get('src') ? { src: get('src') } : {}),
     ...(get('anysrc') ? { anysrc: get('anysrc') } : {}),
@@ -86,6 +95,8 @@ export function libraryHref(q: SmartQuery, listId?: string): string {
   if (q.read) p.set('read', q.read);
   if (q.status) p.set('status', q.status);
   if (q.genres?.length) p.set('genres', q.genres.join(','));
+  if (q.tags?.length) p.set('tags', writeMetadataFilter(q.tags));
+  if (q.characters?.length) p.set('characters', writeMetadataFilter(q.characters));
   if (q.lib) p.set('lib', q.lib);
   if (q.src) p.set('src', q.src);
   if (q.anysrc) p.set('anysrc', q.anysrc);
@@ -99,7 +110,7 @@ export function libraryHref(q: SmartQuery, listId?: string): string {
 /** Two queries ask for the same shelf. */
 export const sameQuery = (a: SmartQuery | null | undefined, b: SmartQuery | null | undefined): boolean =>
   !!a && !!b && JSON.stringify(normal(a)) === JSON.stringify(normal(b));
-const normal = (q: SmartQuery) => [q.q ?? '', q.read ?? '', q.status ?? '', (q.genres ?? []).join(','), q.lib ?? '', q.src ?? '', q.anysrc ?? '', q.author ?? '', q.sort, q.dir ?? ''];
+const normal = (q: SmartQuery) => [q.q ?? '', q.read ?? '', q.status ?? '', (q.genres ?? []).join(','), q.lib ?? '', q.src ?? '', q.anysrc ?? '', q.author ?? '', q.sort, q.dir ?? '', q.tags ?? [], q.characters ?? []];
 
 /**
  * A name for a new list, from what it narrows by: the search in quotes, the reading state, the status, the genres, the
@@ -115,6 +126,7 @@ export function suggestListName(q: SmartQuery, names: { lib?: (id: string) => st
   const status = STATUSES.find((s) => s.key === q.status);
   if (q.status) parts.push(status ? tr(status.label) : q.status);
   parts.push(...(q.genres ?? []));
+  parts.push(...(q.tags ?? []), ...(q.characters ?? []));
   if (q.lib) parts.push(names.lib?.(q.lib) || q.lib);
   for (const id of [q.src, q.anysrc]) if (id) parts.push(id === NO_SOURCE ? tr('No source') : names.source?.(id) || id);
   if (q.author) parts.push(tr('by {author}', { author: q.author }));

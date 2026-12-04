@@ -149,7 +149,7 @@ function keyedCalls(): Array<{ key: string; call: string; where: string }> {
       if (!k || /invalidateQueries|setQueryData/.test(l)) return;
       const near = lines.slice(i, i + 3).join(' ');
       const call = /['"`](\/api\/collections[^'"`]*)/.exec(near)?.[1];
-      if (call) out.push({ key: k[1], call, where: `${f.slice(ROOT.length + 1)}:${i + 1}` });
+      if (call) out.push({ key: k[1], call, where: `${f.slice(ROOT.length + 1).replace(/\\/g, '/')}:${i + 1}` });
     });
   }
   return out;

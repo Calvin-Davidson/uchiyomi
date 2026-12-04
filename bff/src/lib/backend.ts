@@ -3,7 +3,7 @@
 // misspelled variable silently chose the backend whose visibility model is "Komga enforces it", i.e. no
 // restriction at all on the path that governs page bytes and OPDS. The default must be the safe one.
 import { komga } from './komga';
-import { owned } from './ownedCatalog';
+import { owned, UnsupportedFilter } from './ownedCatalog';
 import type { ViewCtx } from './visibility';
 
 export const OWNED = process.env.LIBRARY_BACKEND !== 'komga';
@@ -17,6 +17,7 @@ export function komgaCondition(cond: any): any {
   if (!cond || typeof cond !== 'object') return cond;
   if (Array.isArray(cond.allOf)) return { ...cond, allOf: cond.allOf.map(komgaCondition) };
   if (Array.isArray(cond.anyOf)) return { ...cond, anyOf: cond.anyOf.map(komgaCondition) };
+  if (cond.character) throw new UnsupportedFilter('character');
   if (cond.authorName && typeof cond.authorName === 'object') {
     return { author: { operator: cond.authorName.operator, value: { name: String(cond.authorName.value ?? '') } } };
   }
@@ -42,6 +43,8 @@ export const NATIVE_PROGRESS = !OWNED;
 export interface ContentBackend {
   libraries(ctx: ViewCtx): Promise<Array<{ id: string; name: string }>>;
   genres(ctx: ViewCtx): Promise<string[]>;
+  tags(ctx: ViewCtx): Promise<string[]>;
+  characters(ctx: ViewCtx): Promise<string[]>;
   /**
    * Genres with a count and a few series ids each, for the browse page's cover mosaics. `series` is null
    * when the backend cannot count (Komga mode), so the UI can omit the number instead of printing zero.
@@ -77,6 +80,8 @@ export interface ContentBackend {
 const komgaAdapter = (k: any): ContentBackend => ({
   libraries: (_c) => k.libraries(),
   genres: (_c) => k.genres(),
+  tags: (_c) => k.tags(),
+  characters: async () => [],
   // Komga owns its own catalogue and exposes no per-genre aggregate, so the names come back with no count
   // and no covers rather than with a fabricated zero.
   genreOverview: async (_c) => (await k.genres()).map((label: string) => ({ key: label.trim().toLowerCase(), label, series: null, covers: [] })),
