@@ -14,7 +14,7 @@ import { buildFlow, startIndex, renderWindow } from '@/lib/readerFlow';
 import { drawnWidth, fitWidth, neverSofter } from '@/lib/readerFit';
 import { pagedOpenOffset, pagedScrollStep, zoomedScrollOffset } from '@/lib/readerPagedScroll';
 import { AHEAD_SCREENS, APPEND_SCREENS, BEHIND_SCREENS, KEEP_SCREENS, MAX_WINDOW_PAGES, anchorAt, nearEnd, prefetchList, screenRange, scrollTopFor, windowSet, type IndexRange } from '@/lib/readerWindow';
-import { isCatch, readTap, undoLeft, undoWindow, type TapZone } from '@/lib/readerGesture';
+import { isCatch, readTap, TAP_SLOP_PX, undoLeft, undoWindow, type TapZone } from '@/lib/readerGesture';
 import { PAGE_ACTIONS, READER_ACTIONS, actionForKey, keyMapFor, type ReaderAction } from '@/lib/readerKeys';
 import { padMapFor } from '@/lib/readerPad';
 import { useGamepad } from '@/lib/useGamepad';
@@ -1761,6 +1761,7 @@ function ReaderInner() {
     // Only the primary button is a tap. A right or middle click is the browser's own (the context menu, auto-scroll), and
     // it used to count as a tap here too: a right click on the edge of a page turned it, and one in the middle toggled the controls.
     if (e.pointerType === 'mouse' && e.button !== 0) { tap.current = null; return; }
+    if (zoom > 1 && prefs.mode === 'paged') e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     caughtFling.current = e.pointerType === 'touch' && isCatch(lastMoved.current, Date.now());
     if (pointers.current.size === 2) {
@@ -1775,6 +1776,12 @@ function ReaderInner() {
   const onPointerMove = (e: React.PointerEvent) => {
     const before = pointers.current.get(e.pointerId);
     if (!before) return;
+    // Once a drag starts, returning to its starting point must not turn it back into a tap.
+    if (tap.current && (Math.abs(e.clientX - tap.current.x) > TAP_SLOP_PX || Math.abs(e.clientY - tap.current.y) > TAP_SLOP_PX)) {
+      tap.current = null;
+      cancelPendingTap();
+      lastTapAt.current = 0;
+    }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch.current && pointers.current.size === 2) {
       const p = [...pointers.current.values()];
@@ -1787,8 +1794,18 @@ function ReaderInner() {
     }
   };
   const onPointerEnd = (e: React.PointerEvent) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     const wasPinch = !!pinch.current;
     pointers.current.delete(e.pointerId);
+    // Native scrolling cancels pointers. It must never finish a tap or leave a stale pinch behind.
+    if (e.type === 'pointercancel') {
+      pinch.current = null;
+      tap.current = null;
+      caughtFling.current = false;
+      lastTapAt.current = 0;
+      cancelPendingTap();
+      return;
+    }
     if (wasPinch && pointers.current.size < 2) {
       pinch.current = null;
       if (seriesId0) saveSeriesPrefs(seriesId0, { zoom });
@@ -2269,7 +2286,7 @@ function ReaderInner() {
           content in view desynchronises it from `current` with no symptom and no way to detect it. */}
       {prefs.mode === 'vertical' ? (
         <div ref={scrollRef} data-lenis-prevent style={{ overflowAnchor: 'none' }} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onDoubleClick={onTrackDoubleClick} {...menuBind}
-          className={`h-screen-d touch-pan-y overflow-y-auto overscroll-contain ${zoom > 1 ? 'overflow-x-auto' : 'overflow-x-hidden'}`}>
+          className={`h-screen-d overflow-y-auto overscroll-contain ${zoom > 1 ? 'touch-pan-x touch-pan-y overflow-x-auto' : 'touch-pan-y overflow-x-hidden'}`}>
           <div className="mx-auto" style={{ width: colW || '100%', filter: THEME_FILTER[prefs.theme] }}>
             <div className="h-2" />
             {flat.map((p, i) => (
@@ -2313,15 +2330,19 @@ function ReaderInner() {
             const halfOf = half[s];
             const widthOnly = prefs.pagedFitWidth;
             const pageArea = widthOnly ? { w: area.w * zoom, h: area.h } : area;
-            const pageZoom = widthOnly ? 1 : zoom;
+            // #483: zoom the shared spread, never the pages around separate centres (which overlaps the gutter).
+            // Fit-width already zooms through layout dimensions so its native scroll pane can reach every edge.
+            const pageZoom = 1;
             return (
               <div key={halfOf ? `${flat[idxs[0]].key}:${halfOf}` : flat[slideIdxs[0]].key} data-joined={isJoined || undefined}
                 data-lenis-prevent dir={widthOnly ? 'ltr' : undefined} data-paged-scroll={widthOnly ? s : undefined}
-                className={`relative h-full w-full shrink-0 snap-center snap-always ${widthOnly ? 'hide-scrollbar overflow-y-auto overscroll-y-contain' : 'overflow-hidden'}`}>
+                // Touch-action is resolved only up to the nearest scroller. The inner fit-width pane must also
+                // yield to panBy while zoomed, or native axis locking cancels the drag despite touch-none on the track.
+                className={`relative h-full w-full shrink-0 snap-center snap-always ${widthOnly ? `hide-scrollbar overflow-y-auto overscroll-y-contain${zoom > 1 ? ' touch-none' : ''}` : 'overflow-hidden'}`}>
                 {/* The clip stays put and the page inside it is what a zoomed drag moves (panBy): a zoomed page used to spill
                     over its neighbours, and could not be dragged to its edges at all. */}
                 <div className={`flex ${widthOnly ? 'min-h-full items-start' : 'h-full items-center'} w-full justify-center${isJoined ? '' : ' gap-1'}`} dir={isJoined || !pagedRtl ? 'ltr' : 'rtl'}
-                  style={widthOnly ? { width: `${zoom * 100}%` } : zoom > 1 ? { translate: 'var(--pan-x, 0px) var(--pan-y, 0px)' } : undefined}>
+                  style={widthOnly ? { width: `${zoom * 100}%` } : zoom > 1 ? { translate: 'var(--pan-x, 0px) var(--pan-y, 0px)', transform: `scale(${zoom})` } : undefined}>
                 {turnedPair ? (
                   // Both pages, or neither: half a spread turned on its side is no page at all.
                   shown.every((i) => activeSet.has(i) && srcFor(i) && flat[i].width && flat[i].height)
@@ -2338,7 +2359,7 @@ function ReaderInner() {
                   if (p.missing) {
                     return (
                       <div key={p.key} className={`relative flex ${widthOnly ? 'h-auto' : 'h-full'} items-center justify-center ${idxs.length === 2 ? 'max-w-[50%]' : 'max-w-full'}`}
-                        style={widthOnly ? { width: idxs.length === 2 ? '50%' : '100%' } : { transform: zoom !== 1 ? `scale(${zoom})` : undefined }}>
+                        style={widthOnly ? { width: idxs.length === 2 ? '50%' : '100%' } : undefined}>
                         <ReaderImg onRetry={refreshEditedPages} src={srcFor(i)!} alt={tr('Page {n}', { n: p.number })} className={widthOnly ? 'block h-auto w-full max-w-none' : 'max-h-full object-contain'} filter={imgFilter} />
                         <MissingCaption number={p.number} source={sourceNameOf(chapters[p.ci]?.sourceId)} dir={uiDir} />
                       </div>
@@ -2387,7 +2408,7 @@ function ReaderInner() {
                   return (
                     <ReaderImg onRetry={refreshEditedPages} key={p.key} src={srcFor(i)!} alt={tr('Page {n}', { n: p.number })}
                       className={`max-h-full object-contain ${idxs.length === 2 ? 'max-w-[50%]' : 'max-w-full'}`}
-                      style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined }} filter={imgFilter} />
+                      filter={imgFilter} />
                   );
                 })}
                 </div>

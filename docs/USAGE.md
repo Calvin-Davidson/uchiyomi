@@ -1704,6 +1704,8 @@ you keep scrolling through a series without interruption.
   On a touch screen the double-tap zooms from the middle of the screen, on the spot of the first tap; two quick taps on a
   page-turning edge are two page turns. In paged mode, a zoomed page is **dragged** to look around it (it does not turn
   the page), a press that stops a fling is not a tap, and crossing into another chapter shows its name for a moment.
+  Double spreads zoom together, keeping both pages readable at the gutter. In Webtoon mode, swipe left or right to
+  pan across a zoomed page, and up or down to keep reading.
   The controls stay up while you drag the page slider.
 - **Themes:** AMOLED black, Paper (a light cream like printed manga paper: white becomes about #F0E8D8, black stays black), sepia, or gray, from the reader settings.
 - **Cover colour at the edges:** a soft wash of the series' cover colour across the top and bottom of the screen,
