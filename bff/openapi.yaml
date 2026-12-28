@@ -14577,6 +14577,12 @@ paths:
           description: "`true`: only extensions with a newer version waiting (v0.53.0)."
           schema:
             type: string
+        - name: repo
+          in: query
+          required: false
+          description: "Only the extensions one repository offers: its address exactly as a row's `repo` and GET /api/admin/extensions/repos spell it."
+          schema:
+            type: string
         - name: nsfw
           in: query
           required: false
@@ -14730,7 +14736,10 @@ paths:
         - admin
       summary: The configured extension repositories.
       operationId: getApiAdminExtensionsRepos
-      description: Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Answers
+        `{content, stores}`: `content` the addresses, in the engine's own spelling, and `stores` the same repositories
+        as `{url, name}`, `name` being what the repository calls itself, or null.
       security:
         - bearer: []
       responses:

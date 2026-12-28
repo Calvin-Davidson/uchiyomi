@@ -16,6 +16,8 @@
 //    /api/admin/sources/overview), one line and at most one key a row, the switched-off ones folded away, with Test all
 //    and the extension tools at the end of the row of views. Add sources holds the ways in: a site by address, MangaDex's
 //    languages, the language of sites that do not say, Import a list, source packs, and the extension catalogue.
+//    With several extension repositories, one filter narrows both the list and the catalogue to one of them
+//    (components/ExtensionRepoSelect.tsx). Needs attention is never narrowed: a dead source is one wherever it came from.
 // A row opens the source's sheet (components/SourceSheet.tsx); Replace opens components/ReplaceDialog.tsx.
 //
 // Every sheet is portalled to <body> (components/ui.tsx OnBody): inside a `.card`, whose backdrop blur makes it the
@@ -34,7 +36,7 @@ import { checkAllSession, type CheckAllSession, type SourceCheckProgress } from 
 import { checkAllLabel, sweepToast } from '@/lib/sourceEvidence';
 import { turnOffAllLabel, turnOffEach, turnOffOutcome, turnOffQuestion } from '@/lib/sourceHealth';
 import { TONE_TEXT } from '@/lib/status';
-import { installedList, type CatalogPage, type ExtSourcesAnswer, type ExtStatus } from '@/lib/extensions';
+import { installedList, repoOptions, repoPackages, type CatalogPage, type ExtSourcesAnswer, type ExtStatus, type RepoOption, type ReposAnswer } from '@/lib/extensions';
 import { useFindRuns } from '@/lib/useFindRun';
 import {
   OVERVIEW_KEY, OVERVIEW_URL, attentionRows, failingSince, failingUnusedTitle, initialView, kindLabel, namesSep, needsAttention, replaceLine, rowAction,
@@ -51,6 +53,7 @@ import { EngineReady, EngineSetup } from '@/components/EngineSetup';
 import { ExtensionSettings } from '@/components/ExtensionSettings';
 import { LanguagesSheet } from '@/components/ExtensionLanguages';
 import { ReposSheet } from '@/components/ExtensionRepos';
+import { ExtensionRepoSelect } from '@/components/ExtensionRepoSelect';
 import { BrowseView, ExtensionTools, OPENER, ROW, useExtensionActions } from '@/components/ExtensionsPanel';
 import { Busy, busyKey } from '@/components/ExtensionBits';
 import { MangadexLanguages, UnstatedLanguageRow } from '@/components/MangadexCard';
@@ -116,8 +119,14 @@ export function SourcesPanel() {
     queryFn: () => api<CatalogPage>('/api/admin/extensions/catalog?installed=true&nsfw=true&limit=400'),
   });
   const { data: srcs } = useQuery({ queryKey: ['ext-sources'], enabled: ready, queryFn: () => api<ExtSourcesAnswer>('/api/admin/extensions/sources') });
-  const { data: repos } = useQuery({ queryKey: ['ext-repos'], enabled: ready, queryFn: () => api<{ content: string[] }>('/api/admin/extensions/repos') });
+  const { data: repos } = useQuery({ queryKey: ['ext-repos'], enabled: ready, queryFn: () => api<ReposAnswer>('/api/admin/extensions/repos') });
   const installed = useMemo(() => installedList(inst?.content ?? [], srcs?.content ?? []), [inst, srcs]);
+  // The repository filter, one choice for both views. One the filter no longer offers (removed meanwhile) is every
+  // repository again: a list must never stay narrowed by something that is not on the page to clear.
+  const [picked, setRepo] = useState('');
+  const choices = useMemo(() => repoOptions(repos, installed), [repos, installed]);
+  const repo = choices.some((o) => o.url === picked) ? picked : '';
+  const pkgs = useMemo(() => (repo ? repoPackages(installed, repo) : undefined), [installed, repo]);
 
   /** After anything here changes a source: the lists, the evidence, and Health with the header's mark. */
   const changed = () => Promise.all([
@@ -153,7 +162,7 @@ export function SourcesPanel() {
 
       <section aria-label={tr('Sources')} className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-x-3 border-b border-ink-800/80">
-          <ViewTabs view={view} onView={setView} count={overview ? splitSources(overview.sources).on.length : undefined} />
+          <ViewTabs view={view} onView={setView} count={overview ? splitSources(overview.sources, pkgs).on.length : undefined} />
           {view === 'yours' && (
             <div className="ms-auto flex shrink-0 gap-1.5 pb-2 sm:gap-2">
               <TestAllKey checking={check.checking} onPress={check.press} />
@@ -168,11 +177,12 @@ export function SourcesPanel() {
             {actions.refreshError && <span dir="auto" className="ms-1 line-clamp-2 break-words text-amber-200/70">{actions.refreshError}</span>}
           </p>
         )}
+        {view === 'yours' && <ExtensionRepoSelect options={choices} value={repo} onChange={setRepo} />}
         {view === 'yours' ? (
-          <YourSources overview={overview} failed={overviewFailed} evidence={evidence} onRetry={() => void refetchOverview()}
-            onOpen={(id) => setSheet({ id })} onChanged={changed} onAdd={() => setView('add')} />
+          <YourSources overview={overview} pkgs={pkgs} failed={overviewFailed} evidence={evidence} onRetry={() => void refetchOverview()}
+            onOpen={(id) => setSheet({ id })} onChanged={changed} onAdd={() => setView('add')} onAllRepos={() => setRepo('')} />
         ) : (
-          <AddSources ready={ready} overview={overview} actions={actions} repos={repos?.content} onChanged={changed}
+          <AddSources ready={ready} overview={overview} actions={actions} repos={repos?.content} repoOptions={choices} repo={repo} onRepo={setRepo} onChanged={changed}
             onOpen={(pkg) => setSheet({ pkg })} onRepos={() => setAside('repos')} />
         )}
       </section>
@@ -462,14 +472,17 @@ function TestAllLine({ progress, result }: { progress: SourceCheckProgress | nul
 /** The word's colour by tone: green for a healthy source, amber for a real problem, quiet for the rest. */
 const WORD: Record<string, string> = { ok: 'text-emerald-300', warn: 'text-amber-300', problem: 'text-amber-300', info: 'text-fog-300', off: 'text-fog-400', accent: 'text-accent' };
 
-export function YourSources({ overview, failed, evidence, onRetry, onOpen, onChanged, onAdd }: {
+export function YourSources({ overview, pkgs, failed, evidence, onRetry, onOpen, onChanged, onAdd, onAllRepos }: {
   overview: SourcesOverview | undefined;
+  /** The repository filter's choice: only these extensions' sources. */
+  pkgs?: ReadonlySet<string>;
   failed: boolean;
   evidence: ReadonlyMap<string, SourceEvidenceRow>;
   onRetry: () => void;
   onOpen: (id: string) => void;
   onChanged: () => Promise<unknown>;
   onAdd: () => void;
+  onAllRepos?: () => void;
 }) {
   if (!overview) {
     return failed ? (
@@ -485,7 +498,7 @@ export function YourSources({ overview, failed, evidence, onRetry, onOpen, onCha
       </div>
     );
   }
-  const { on, off, backups } = splitSources(overview.sources);
+  const { on, off, backups } = splitSources(overview.sources, pkgs);
   const row = (s: OverviewSource) => (
     <SourceRow key={s.id} s={s} since={failingSince(evidence.get(s.id))} action={rowAction(s, overview.attention)} onOpen={() => onOpen(s.id)} onChanged={onChanged} />
   );
@@ -499,6 +512,18 @@ export function YourSources({ overview, failed, evidence, onRetry, onOpen, onCha
             : tr('Add a site or an extension under Add sources, or mount a source pack at the server’s {dir}. With none, Uchiyomi reads only the library you already own.', { dir: 'SOURCES_DIR' })}
         </p>
         <button type="button" onClick={onAdd} className="btn-key mt-3">{tr('Add sources')}</button>
+      </div>
+    );
+  }
+  // Nothing installed from that repository: its extensions are one press away, and the filter stays on it there.
+  if (pkgs && !on.length && !off.length && !backups.length) {
+    return (
+      <div className="card px-4 py-8 text-center" data-sources-repo-empty>
+        <p className="text-sm font-medium text-fog-100">{tr('None of your sources come from this repository')}</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={onAdd} className="btn-key">{tr('Add sources')}</button>
+          <button type="button" onClick={onAllRepos} className="btn-key">{tr('Clear filters')}</button>
+        </div>
       </div>
     );
   }
@@ -582,11 +607,15 @@ function SourceRow({ s, since, action, onOpen, onChanged }: {
   );
 }
 
-function AddSources({ ready, overview, actions, repos, onChanged, onOpen, onRepos }: {
+function AddSources({ ready, overview, actions, repos, repoOptions: choices, repo, onRepo, onChanged, onOpen, onRepos }: {
   ready: boolean;
   overview: SourcesOverview | undefined;
   actions: ReturnType<typeof useExtensionActions>;
   repos?: string[];
+  /** The repository filter, which here narrows the catalogue: the ways in above it come from no repository. */
+  repoOptions: readonly RepoOption[];
+  repo: string;
+  onRepo: (url: string) => void;
   onChanged: () => Promise<unknown>;
   onOpen: (pkg: string) => void;
   onRepos: () => void;
@@ -610,7 +639,7 @@ function AddSources({ ready, overview, actions, repos, onChanged, onOpen, onRepo
       <section aria-label={tr('Extensions')} className="space-y-3">
         <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Extensions')}</h3>
         {ready
-          ? <BrowseView actions={actions} repos={repos} adult={adult} onAdult={setAdult} onOpen={onOpen} onRepos={onRepos} />
+          ? <BrowseView actions={actions} repos={repos} adult={adult} onAdult={setAdult} repoOptions={choices} repo={repo} onRepo={onRepo} onOpen={onOpen} onRepos={onRepos} />
           : <p className="text-[12px] text-fog-500" data-sources-no-engine>{tr('Extensions appear here once the extension engine is running.')}</p>}
       </section>
     </div>

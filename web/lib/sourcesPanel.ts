@@ -264,10 +264,13 @@ export function rowFacts(s: OverviewSource): string[] {
  * server's order leads with what needs a look, which Needs attention above already shows: the failing sources nothing
  * uses topped this list too, a second time, above the sources the library reads from. Here they sort with the other
  * sources nothing uses.
+ *
+ * With `pkgs`, the repository filter's (lib/extensions.ts repoPackages), only those extensions' sources: a built-in,
+ * MangaDex, a site added by address and a source pack come from no repository.
  */
-export function splitSources(list: readonly OverviewSource[]): { on: OverviewSource[]; off: OverviewSource[]; backups: OverviewSource[] } {
+export function splitSources(list: readonly OverviewSource[], pkgs?: ReadonlySet<string>): { on: OverviewSource[]; off: OverviewSource[]; backups: OverviewSource[] } {
   const byName = new Intl.Collator(activeLocale(), { numeric: true, sensitivity: 'base' });
-  const shown = [...list].sort((a, b) => usedBy(b) - usedBy(a) || byName.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const shown = list.filter((s) => !pkgs || (!!s.pkgName && pkgs.has(s.pkgName))).sort((a, b) => usedBy(b) - usedBy(a) || byName.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // v0.82.0: the backup extensions' sources, whatever their state, folded apart under "Added by Uchiyomi": the list
   // above them is the sources a person added. Reintroduce by listing them with the rest: "a backup is folded apart"
   // in sourcesPanel.test.ts finds it in `on`.

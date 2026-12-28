@@ -26,7 +26,7 @@ import { Facts } from '../components/ExtensionBits';
 import {
   BROWSE_PAGE, LOCAL_SOURCE_LANG, NO_FILTERS, catalogQuery, engineLine, engineMeta, extLanguageName, extLanguagesText, extSourceLabel, extSourceOptionLabel, filterExtSources, sourcesAreSites, helperLine,
   installedList, languageOptions, languageProblem, languagesOnText, nearSourceLimit, needsTurningOn,
-  nextOffset, overLimitText, reasonLine, sourceHealth, sourcesOnText, versionText,
+  nextOffset, overLimitText, repoAddress, repoOptions, repoPackages, reasonLine, sourceHealth, sourcesOnText, versionText,
   type CatalogExt, type ExtSource,
 } from '../lib/extensions';
 import { turnOffRequest, turnOnRequest } from '../lib/sourcesPanel';
@@ -76,11 +76,44 @@ test('the installed list joins each extension to its sources, and leads with wha
   assert.equal(needsTurningOn(alpha), false);
 });
 
+// ---- the repository filter ---------------------------------------------------------------------------------------------
+
+const KEI = 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json';
+const YUZ = 'https://raw.githubusercontent.com/yuzono/manga-repo/repo/index.min.json';
+const NAS = 'http://nas:8080/mine/index.pb';
+
+test('the repository filter offers each repository by its name, else by a short address, and never one name twice', () => {
+  assert.equal(repoAddress(KEI), 'keiyoushi/extensions', 'a repository GitHub serves is its owner and name');
+  assert.equal(repoAddress(NAS), 'nas:8080/mine');
+  assert.equal(repoAddress('https://ext.example/repo.json'), 'ext.example');
+  assert.equal(repoAddress('not an address'), 'not an address');
+  const labels = (stores: Array<{ url: string; name: string | null }>, installed: Array<{ repo?: string | null }> = []) =>
+    repoOptions({ content: stores.map((s) => s.url), stores }, installed).map((o) => o.label);
+  assert.deepEqual(labels([{ url: KEI, name: 'Keiyoushi' }, { url: YUZ, name: null }]), ['Keiyoushi', 'yuzono/manga-repo']);
+  // Reintroduce the name alone: two repositories a person cannot tell apart.
+  assert.deepEqual(labels([{ url: KEI, name: 'Extensions' }, { url: YUZ, name: 'Extensions' }]), ['Extensions (keiyoushi/extensions)', 'Extensions (yuzono/manga-repo)']);
+  // Two branches of one: nothing but the whole address tells them apart.
+  const beta = KEI.replace('/repo/', '/beta/');
+  assert.deepEqual(labels([{ url: KEI, name: 'Keiyoushi' }, { url: beta, name: 'Keiyoushi' }]), [KEI, beta]);
+  // An older server names none: the addresses it sends are enough.
+  assert.deepEqual(repoOptions({ content: [KEI, YUZ] }, []).map((o) => [o.url, o.label]), [[KEI, 'keiyoushi/extensions'], [YUZ, 'yuzono/manga-repo']]);
+});
+
+test('the repository filter is offered from two repositories on, one removed since that an extension still came from counted', () => {
+  const one = { content: [KEI], stores: [{ url: KEI, name: 'Keiyoushi' }] };
+  assert.deepEqual(repoOptions(one, [{ repo: KEI }]), [], 'the only repository is offered as a filter');
+  assert.deepEqual(repoOptions(undefined, []), []);
+  assert.deepEqual(repoOptions({ content: [] }, [{ repo: null }, {}]), []);
+  // Reintroduce the added ones alone: what a removed repository left behind cannot be found.
+  assert.deepEqual(repoOptions(one, [{ repo: YUZ }, { repo: YUZ }, { repo: null }]).map((o) => o.label), ['Keiyoushi', 'yuzono/manga-repo']);
+  assert.deepEqual([...repoPackages([ext('a', { repo: KEI }), ext('b', { repo: YUZ }), ext('c', { repo: null }), ext('d')], KEI)], ['a']);
+});
+
 test('Browse asks for a page at a time, and every page after it until the last', () => {
   // Reintroduce the old catalogue call (no offset, the first 400): "narrow the search" was the only way past them.
   assert.equal(catalogQuery(NO_FILTERS, 0), `offset=0&limit=${BROWSE_PAGE}`);
-  assert.equal(catalogQuery({ q: ' Ember ', lang: 'es-419', installed: true, updates: true, adult: true }, 120, 60),
-    'q=Ember&lang=es-419&installed=true&updates=true&nsfw=true&offset=120&limit=60');
+  assert.equal(catalogQuery({ q: ' Ember ', lang: 'es-419', installed: true, updates: true, adult: true, repo: 'https://a.example/repo.json' }, 120, 60),
+    'q=Ember&lang=es-419&repo=https%3A%2F%2Fa.example%2Frepo.json&installed=true&updates=true&nsfw=true&offset=120&limit=60');
   assert.equal(catalogQuery({ ...NO_FILTERS, lang: 'all' }, 0), `lang=all&offset=0&limit=${BROWSE_PAGE}`, 'the multi-language extensions are a filter of their own');
   // Walk a 1,118-extension catalogue: every page is asked for, and the walk ends.
   const seen: number[] = [];
@@ -147,7 +180,7 @@ test('counts say their unit: sources against the limit, an extension\'s language
   // Your sources counts the sources switched on (the list it opens on), never the extensions installed: #121 read "12
   // extensions" as many more sources. Reintroduce another count on the tab: this fails.
   const panel = code(read('components/SourcesPanel.tsx'));
-  assert.match(panel, /<ViewTabs view=\{view\} onView=\{setView\} count=\{overview \? splitSources\(overview\.sources\)\.on\.length : undefined\} \/>/,
+  assert.match(panel, /<ViewTabs view=\{view\} onView=\{setView\} count=\{overview \? splitSources\(overview\.sources, pkgs\)\.on\.length : undefined\} \/>/,
     'Your sources counts something other than the sources switched on');
 });
 
@@ -162,7 +195,7 @@ test('Show 18+ extensions is the one switch Browse asks with, and Add sources co
   assert.match(add, /const \[adult, setAdult\] = useState\(false\);/);
   assert.match(add, /<BrowseView [^>]*adult=\{adult\} onAdult=\{setAdult\}/, 'the switch Browse shows is not the one it asks with');
   const browse = slice(code(read('components/ExtensionsPanel.tsx')), 'export function BrowseView(', 'function NothingFound(');
-  assert.match(browse, /const f = useMemo<BrowseFilters>\(\(\) => \(\{ \.\.\.narrow, adult \}\), \[narrow, adult\]\);/, 'Browse asks with a switch of its own');
+  assert.match(browse, /const f = useMemo<BrowseFilters>\(\(\) => \(\{ \.\.\.narrow, adult, repo \}\), \[narrow, adult, repo\]\);/, 'Browse asks with a switch of its own');
 });
 
 test('a language\'s health: off, over the source limit, or what Sources says of it', () => {

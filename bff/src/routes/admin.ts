@@ -56,7 +56,7 @@ import { adoptBackup, adoptBackupOfSource, backupRows, refuseBackup, dropLink } 
 import { readSites, writeSites } from '../lib/sources/customSites';
 import { reloadAll, listSources, getSource, sniffSite, listRemoteSources, suwayomiConfigured, suwayomiAbout, swAdapterId, isSwAdapterId, withTimeout } from '../lib/sources';
 import {
-  listExtensions, refreshExtensions, setExtensionState, sourcesOfExtension, getRepos, addRepo, removeRepo, altRepoUrl,
+  listExtensions, refreshExtensions, setExtensionState, sourcesOfExtension, getRepos, getStores, addRepo, removeRepo, altRepoUrl,
   parseRepoInput, repoKey, contributedBy, engineReason, REPO_MESSAGES, type ExtensionInfo,
 } from '../lib/sources/suwayomi/extensions';
 import { getHiddenLangs, setSourcesEnabled, adoptExtensionSources, langOverview, turnOnExtensionSources } from '../lib/sources/suwayomi/langs';
@@ -4277,8 +4277,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   // in this codebase and nothing is fetched until one is added.
   app.get('/api/admin/extensions/catalog', async (req, reply) => {
     if (needExt(reply)) return reply;
-    const { q: term, lang, installed, nsfw, updates, offset: rawOffset, limit: rawLimit } = req.query as {
-      q?: string; lang?: string; installed?: string; nsfw?: string; updates?: string; offset?: string; limit?: string;
+    const { q: term, lang, installed, nsfw, updates, repo, offset: rawOffset, limit: rawLimit } = req.query as {
+      q?: string; lang?: string; installed?: string; nsfw?: string; updates?: string; repo?: string; offset?: string; limit?: string;
     };
     // A page of the matches (v0.53.0): `offset` from 0, `limit` up to CATALOG_PAGE_MAX, which is also the default -- the
     // first 400, as the route always answered. ⚠️ It answered ONLY those: on a 1,300-extension repository the panel said
@@ -4296,6 +4296,8 @@ export default async function adminRoutes(app: FastifyInstance) {
     const matching = all
       .filter((e) => (!needle || e.name.toLowerCase().includes(needle) || e.pkgName.toLowerCase().includes(needle)))
       .filter((e) => (!lang || lang === 'all' ? true : e.lang === lang))
+      // `repo`: only what one repository offers, by the address the engine gives it (each row's own `repo`).
+      .filter((e) => (repo ? e.repo === repo : true))
       .filter((e) => (installed === 'true' ? e.installed : true))
       // `updates` (v0.53.0): only the extensions with a newer version waiting.
       .filter((e) => (updates === 'true' ? e.hasUpdate : true));
@@ -4481,7 +4483,9 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.get('/api/admin/extensions/repos', async (req, reply) => {
     if (needExt(reply)) return reply;
     try {
-      return { content: await getRepos() };
+      // `stores`: the same repositories with the name each gives itself, for the repository filter's words.
+      const stores = await getStores();
+      return { content: stores.map((s) => s.url), stores };
     } catch (e) {
       return reply.code(502).send({ error: 'unreachable', message: (e as Error)?.message || 'Could not reach the extension server.' });
     }

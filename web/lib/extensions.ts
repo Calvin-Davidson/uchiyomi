@@ -27,6 +27,8 @@ export interface CatalogExt {
   hasUpdate: boolean;
   obsolete: boolean;
   nsfw: boolean;
+  /** The repository it came from, by the engine's spelling of its address; null when the engine does not say. */
+  repo?: string | null;
   /**
    * v0.82.0: installed by Uchiyomi itself to finish downloads (bff lib/backupExtensions.ts) -- out of Discover, and
    * removed again once nothing needs it. Absent for every other extension, and from an older server.
@@ -49,6 +51,12 @@ export interface CatalogPage {
   /** The whole catalogue's 18+ extensions that are not installed, whatever was asked (absent from an older server). */
   adultTotal?: number;
   langs: string[];
+}
+
+/** GET /api/admin/extensions/repos: the repositories' addresses, and since the repository filter their names too. */
+export interface ReposAnswer {
+  content: string[];
+  stores?: Array<{ url: string; name: string | null }>;
 }
 
 /** One row of GET /api/admin/extensions/sources: a site or language edition an installed extension provides. */
@@ -311,18 +319,21 @@ export interface BrowseFilters {
   updates: boolean;
   /** Show 18+ extensions: off, they are left out of the list (never "only 18+", which is how "18+" read). */
   adult: boolean;
+  /** A repository's address: only the extensions it offers. '' for every repository. */
+  repo: string;
 }
 
-export const NO_FILTERS: BrowseFilters = { q: '', lang: '', installed: false, updates: false, adult: false };
+export const NO_FILTERS: BrowseFilters = { q: '', lang: '', installed: false, updates: false, adult: false, repo: '' };
 
 /** Whether anything narrows the list beyond the search: the "clear" a no-match state offers. The 18+ switch is not a narrowing. */
-export const narrowed = (f: BrowseFilters): boolean => !!f.q.trim() || !!f.lang || f.installed || f.updates;
+export const narrowed = (f: BrowseFilters): boolean => !!f.q.trim() || !!f.lang || !!f.repo || f.installed || f.updates;
 
 /** The catalogue's query string for one page. ⚠️ `lang=all` is a real filter here (the multi-language extensions). */
 export function catalogQuery(f: BrowseFilters, offset: number, limit = BROWSE_PAGE): string {
   const p = new URLSearchParams();
   if (f.q.trim()) p.set('q', f.q.trim());
   if (f.lang) p.set('lang', f.lang === 'all' ? 'all' : f.lang);
+  if (f.repo) p.set('repo', f.repo);
   if (f.installed) p.set('installed', 'true');
   if (f.updates) p.set('updates', 'true');
   if (f.adult) p.set('nsfw', 'true');
@@ -356,6 +367,48 @@ export function languageOptions(codes: readonly string[]): Array<{ value: string
     ...named,
   ];
 }
+
+// ---- the repository filter ------------------------------------------------------------------------------------
+
+/** One choice of the repository filter: the address it filters by, and the words for it. */
+export interface RepoOption { url: string; label: string }
+
+/**
+ * A repository's address, short enough to choose by: "owner/name" for one GitHub serves, else its host and folder. The
+ * index file's name says nothing (every one is `repo.json` or `index.min.json`).
+ */
+export function repoAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/[^/]*\.(?:json|pb)$/i, '').split('/').filter(Boolean);
+    return u.hostname === 'raw.githubusercontent.com' && path.length > 1 ? path.slice(0, 2).join('/') : [u.host, ...path].join('/');
+  } catch { return url; }
+}
+
+/**
+ * What the repository filter offers: every repository added, then one since removed that an installed extension still
+ * came from (the engine keeps its address, and it is the one way to find what it left behind). Each by its own name,
+ * with its address where two share one. None at all while there are fewer than two: choosing the only one would say
+ * nothing the list does not.
+ */
+export function repoOptions(repos: ReposAnswer | undefined, installed: readonly Pick<CatalogExt, 'repo'>[]): RepoOption[] {
+  const all = new Map<string, string | null>();
+  for (const s of repos?.stores ?? (repos?.content ?? []).map((url) => ({ url, name: null }))) all.set(s.url, s.name);
+  for (const e of installed) if (e.repo && !all.has(e.repo)) all.set(e.repo, null);
+  if (all.size < 2) return [];
+  const named = [...all].map(([url, name]) => {
+    const short = repoAddress(url);
+    return { url, words: [name || short, name ? `${name} (${short})` : url, url] };
+  });
+  return named.map((r) => ({
+    url: r.url,
+    label: r.words.find((w, i) => named.every((o) => o === r || o.words[i] !== w)) ?? r.url,
+  }));
+}
+
+/** The packages installed from one repository: whose sources Your sources lists while the filter is on it. */
+export const repoPackages = (installed: readonly Pick<CatalogExt, 'pkgName' | 'repo'>[], url: string): ReadonlySet<string> =>
+  new Set(installed.filter((e) => e.repo === url).map((e) => e.pkgName));
 
 // ---- a source's health, in the detail sheet --------------------------------------------------------------------
 

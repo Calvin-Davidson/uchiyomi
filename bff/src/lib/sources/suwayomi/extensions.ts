@@ -154,10 +154,15 @@ export async function sourcesOfExtension(pkgName: string, run: Gql = defaultGql)
 //   * stores outlive a restart, and the deprecated `settings { extensionRepos }` -- what Uchiyomi read and wrote until
 //     then -- shows a store added this way only after one.
 
-/** The stores the engine holds, by its own spelling of each address. */
+/** The stores the engine holds: each address in its own spelling, which is what an extension's `repo` says, and its name. */
+export async function getStores(run: Gql = defaultGql): Promise<Array<{ url: string; name: string | null }>> {
+  const d = await run<{ extensionStores: { nodes: Array<{ indexUrl?: string | null; name?: string | null } | null> | null } }>(OPS.extensionStores.doc, {}, 15000);
+  return (d?.extensionStores?.nodes ?? []).flatMap((n) => (typeof n?.indexUrl === 'string' && n.indexUrl ? [{ url: n.indexUrl, name: n.name?.trim() || null }] : []));
+}
+
+/** The stores' addresses alone. */
 export async function getRepos(run: Gql = defaultGql): Promise<string[]> {
-  const d = await run<{ extensionStores: { nodes: Array<{ indexUrl?: string | null }> | null } }>(OPS.extensionStores.doc, {}, 15000);
-  return (d?.extensionStores?.nodes ?? []).map((n) => n?.indexUrl).filter((u): u is string => typeof u === 'string' && !!u);
+  return (await getStores(run)).map((s) => s.url);
 }
 
 /**

@@ -113,7 +113,11 @@ test('an extension that provides no sources yields none, not a crash', async () 
 test('repositories are the engine\'s extension stores: listed, added one at a time, removed by its spelling', async () => {
   // Reintroduce reading the deprecated `settings { extensionRepos }`: a store added through the stores (the engine's
   // own page, or this) is not there until the engine restarts (measured), and getRepos reads [].
-  const { getRepos, addRepo, removeRepo } = await load();
+  const { getRepos, getStores, addRepo, removeRepo } = await load();
+  // The repository filter's words are the stores' own names; a blank one is none, never an empty choice.
+  assert.deepEqual(await getStores(answer({ extensionStores: { nodes: [{ indexUrl: 'https://example.org/a/repo.json', name: ' Example ' },
+    { indexUrl: 'https://example.org/b/repo.json', name: ' ' }, { indexUrl: '', name: 'Nowhere' }, null] } })),
+  [{ url: 'https://example.org/a/repo.json', name: 'Example' }, { url: 'https://example.org/b/repo.json', name: null }]);
   assert.deepEqual(await getRepos(answer({ extensionStores: { nodes: [{ indexUrl: 'https://example.org/a/repo.json' }, { indexUrl: '' }, null] } })),
     ['https://example.org/a/repo.json']);
   assert.deepEqual(await getRepos(answer({ extensionStores: { nodes: null } })), []);

@@ -25,6 +25,8 @@ import { replaceRunOf, type FindRun } from '../lib/findSources';
 import type { FindRunApi } from '../lib/useFindRun';
 import type { SeriesSource } from '../lib/types';
 import { Attention, YourSources } from '../components/SourcesPanel';
+import { ExtensionRepoSelect } from '../components/ExtensionRepoSelect';
+import { narrowed, NO_FILTERS } from '../lib/extensions';
 import { SourceSheet } from '../components/SourceSheet';
 import { ReplaceDialog } from '../components/ReplaceDialog';
 import { SourceRow as SeriesSourceRow } from '../components/SourcesSheet';
@@ -149,7 +151,54 @@ test('the list leads with the sources your series use, the most used first, then
     'not the most used first (main and followed together), then the rest by name, whatever their state');
   assert.deepEqual(off, ['off-more', 'off-used', 'off-none'], 'the switched-off fold is not in the same order');
   // The panel draws that order, and the count on its tab is of the sources switched on.
-  assert.match(code('components/SourcesPanel.tsx'), /const \{ on, off, backups \} = splitSources\(overview\.sources\);/);
+  assert.match(code('components/SourcesPanel.tsx'), /const \{ on, off, backups \} = splitSources\(overview\.sources, pkgs\);/);
+});
+
+// ---- the repository filter ---------------------------------------------------------------------------------------------
+
+const fromRepo = (pkgs?: ReadonlySet<string>) => renderToStaticMarkup(createElement(YourSources, {
+  overview: OVERVIEW, pkgs, failed: false, evidence: new Map(), onRetry: noop, onOpen: noop, onChanged: later, onAdd: noop, onAllRepos: noop,
+}));
+
+test('a repository narrows Your sources to its extensions\' sources, the switched-off ones still in their fold', () => {
+  // Reintroduce by keeping the sources with no package (`!s.pkgName || pkgs.has(…)`): the built-ins, MangaDex, sites and
+  // packs, which come from no repository, stay in the list of every one of them.
+  const pkgs = new Set(['pkg.asura', 'pkg.shelf', 'pkg.kiri']);
+  const { on, off, backups } = splitSources(OVERVIEW.sources, pkgs);
+  assert.deepEqual([on.map((s) => s.id), off.map((s) => s.id), backups], [['sw:2001', 'sw:1533'], ['sw:3001'], []]);
+  assert.deepEqual([...fromRepo(new Set(['pkg.asura'])).matchAll(/data-sources-row="([^"]+)"/g)].map((m) => m[1]), ['sw:2001']);
+  assert.deepEqual(splitSources(OVERVIEW.sources, undefined), splitSources(OVERVIEW.sources), 'every repository is not every source');
+});
+
+test('a repository nothing is installed from says so, with the way to its extensions and the way back', () => {
+  const html = fromRepo(new Set());
+  assert.match(html, /data-sources-repo-empty/);
+  assert.match(html, /None of your sources come from this repository/);
+  assert.match(html, />Add sources<\/button>/);
+  assert.match(html, />Clear filters<\/button>/, 'no way back to every repository');
+  assert.doesNotMatch(html, /data-sources-empty|No sources installed/, 'a filter with no match reads as a server with no sources');
+});
+
+test('one repository choice for both views, and Needs attention is never narrowed by it', () => {
+  const select = (value: string) => renderToStaticMarkup(createElement(ExtensionRepoSelect, {
+    options: [{ url: 'https://a.example/repo.json', label: 'A' }, { url: 'https://b.example/repo.json', label: 'B' }], value, onChange: noop,
+  }));
+  assert.match(select(''), /aria-label="Repository"/, 'the filter has no name for a screen reader');
+  assert.deepEqual([...select('').matchAll(/<option[^>]*>([^<]+)</g)].map((m) => m[1]), ['All repositories', 'A', 'B']);
+  assert.match(select('https://b.example/repo.json'), /<option value="https:\/\/b\.example\/repo\.json" selected="">B</);
+  assert.equal(renderToStaticMarkup(createElement(ExtensionRepoSelect, { options: [], value: '', onChange: noop })), '');
+  const panel = code('components/SourcesPanel.tsx');
+  const top = slice(panel, 'export function SourcesPanel(', 'function AttentionRow(');
+  // Reintroduce `picked` as the filter: a repository removed meanwhile keeps the list narrowed, with nothing to clear it.
+  assert.match(top, /const repo = choices\.some\(\(o\) => o\.url === picked\) \? picked : '';/, 'a repository that is gone still narrows the list');
+  assert.match(top, /<YourSources overview=\{overview\} pkgs=\{pkgs\}/, 'Your sources is not narrowed');
+  assert.match(top, /<AddSources [^>]*repoOptions=\{choices\} repo=\{repo\} onRepo=\{setRepo\}/, 'Add sources has a choice of its own');
+  assert.match(slice(panel, 'function AddSources(', 'function SourcePacksRow('), /<BrowseView [^>]*repoOptions=\{choices\} repo=\{repo\} onRepo=\{onRepo\}/, 'the catalogue is not narrowed');
+  // A dead source needs replacing wherever it came from. Reintroduce by handing Attention the filter.
+  assert.doesNotMatch(slice(top, '<Attention ', '/>'), /pkgs|repo=/, 'Needs attention hides a dead source of another repository');
+  // The catalogue's "Clear filters" clears it too, or an empty catalogue offers a key that changes nothing.
+  assert.equal(narrowed({ ...NO_FILTERS, repo: 'https://a.example/repo.json' }), true);
+  assert.match(code('components/ExtensionsPanel.tsx'), /onClear=\{\(\) => \{ setTyped\(''\); setF\(NO_FILTERS\); onRepo\(''\); \}\}/, 'Clear filters leaves the repository chosen');
 });
 
 test('the backup extensions Uchiyomi added are folded apart, each saying what it is, with Keep', () => {

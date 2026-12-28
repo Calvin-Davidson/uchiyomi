@@ -134,6 +134,35 @@ test('Admin → Extensions on a repository the size of a real one', { skip: DSN 
     });
 
     /**
+     * Admin → Sources' repository filter: over the catalogue here, and over Your sources by each installed extension's own
+     * `repo`. Reintroduce by dropping the `repo` filter: "only what that repository offers" reads the whole catalogue.
+     */
+    await t.test('repo= lists only what one repository offers, and the repositories come with their names', async () => {
+      const OTHER = 'https://other.example/repo.json', MAIN = 'https://repo.example/repo.json';
+      const moved = [PKG.mangaBall, made.extensions.find((e) => !e.isNsfw)!.pkgName];
+      const was = moved.map((p) => fake.extension(p).repo);
+      const of = (repo: string, more = '') => get(`/api/admin/extensions/catalog?repo=${encodeURIComponent(repo)}${more}`);
+      try {
+        for (const p of moved) fake.extension(p).repo = OTHER;
+        const r = await of(OTHER);
+        assert.deepEqual(r.content.map((e: { pkgName: string }) => e.pkgName).sort(), [...moved].sort(), 'only what that repository offers');
+        assert.ok(r.content.every((e: { repo: string }) => e.repo === OTHER), 'a row does not say its repository');
+        assert.equal(r.matched, 2, 'the count is the whole catalogue\'s');
+        assert.equal(r.total, seed.extensions.length, 'total counts the whole catalogue, whatever was asked');
+        assert.deepEqual((await of(OTHER, '&installed=true')).content.map((e: { pkgName: string }) => e.pkgName), [PKG.mangaBall], 'with the other filters');
+        const rest = await of(MAIN, '&limit=1');
+        assert.ok(rest.matched > 1 && rest.shown === 1, 'a page of the matches');
+        assert.deepEqual((await of('https://nobody.example/repo.json')).content, []);
+        const { content, stores } = await get('/api/admin/extensions/repos');
+        assert.ok(content.includes(MAIN), 'PREMISE: the engine holds the repository');
+        assert.deepEqual(stores.map((s: { url: string }) => s.url), content, 'the names are of other repositories than the addresses');
+        assert.equal(stores.find((s: { url: string }) => s.url === MAIN).name, 'repo.example');
+      } finally {
+        moved.forEach((p, i) => { fake.extension(p).repo = was[i]; });
+      }
+    });
+
+    /**
      * v0.54.0: the sources overview (GET /api/admin/sources/overview) leads with the extensions that have an update
      * waiting -- installed ones only, the engine's own word kept half a minute (an open section polls), and with the
      * engine away what the last extension check left waiting. Reintroduce by counting every extension with an update

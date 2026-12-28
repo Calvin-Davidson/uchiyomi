@@ -19,7 +19,7 @@ import { t as tr } from '@/lib/i18n';
 import { numberText } from '@/lib/format';
 import {
   BROWSE_PAGE, NO_FILTERS, catalogQuery, extLanguageName, languageOptions, narrowed, nextOffset, reasonLine,
-  type BrowseFilters, type CatalogExt, type CatalogPage,
+  type BrowseFilters, type CatalogExt, type CatalogPage, type RepoOption,
 } from '@/lib/extensions';
 import { useToast } from '@/components/Toast';
 import { errorNoticeOf, msgOf } from '@/components/ConfirmDialog';
@@ -29,6 +29,7 @@ import { StatusMark } from '@/components/StatusMark';
 import { IcChevronRight, IcGlobe, IcRefresh, IcSearch } from '@/components/icons';
 import { Busy, ExtIcon, ExtTags, Facts, busyKey } from '@/components/ExtensionBits';
 import { RepoForm } from '@/components/ExtensionRepos';
+import { ExtensionRepoSelect } from '@/components/ExtensionRepoSelect';
 
 /** Every query this tab reads, asked again after anything it changes: what is installed and on moves several at once. */
 const EXT_KEYS = [['ext-status'], ['ext-installed'], ['ext-catalog'], ['ext-sources'], ['ext-pkg-sources'], ['sources']] as const;
@@ -173,11 +174,14 @@ export const ROW = 'relative flex min-h-16 min-w-0 items-center gap-3 px-4 py-3'
 
 // ---- Browse ----------------------------------------------------------------------------------------------------
 
-export function BrowseView({ actions, repos, adult, onAdult, onOpen, onRepos }: {
-  actions: ExtActions; repos?: string[]; adult: boolean; onAdult: (on: boolean) => void; onOpen: (pkg: string) => void; onRepos: () => void;
+export function BrowseView({ actions, repos, adult, onAdult, repoOptions, repo, onRepo, onOpen, onRepos }: {
+  actions: ExtActions; repos?: string[]; adult: boolean; onAdult: (on: boolean) => void;
+  /** The repository filter, shared with Your sources: what it offers, the chosen address ('' for all), and a change. */
+  repoOptions: readonly RepoOption[]; repo: string; onRepo: (url: string) => void;
+  onOpen: (pkg: string) => void; onRepos: () => void;
 }) {
   const [narrow, setF] = useState<BrowseFilters>(NO_FILTERS);
-  const f = useMemo<BrowseFilters>(() => ({ ...narrow, adult }), [narrow, adult]);
+  const f = useMemo<BrowseFilters>(() => ({ ...narrow, adult, repo }), [narrow, adult, repo]);
   const [typed, setTyped] = useState('');
   // The search waits for a pause in the typing: every keystroke was a request for the whole catalogue.
   useEffect(() => {
@@ -232,8 +236,9 @@ export function BrowseView({ actions, repos, adult, onAdult, onOpen, onRepos }: 
         </div>
       ) : (
         <>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <label className="relative block min-w-0 flex-1">
+          {/* The search keeps room for its words: beside two selects it was cut to "Search e" at 1024 px, so the last one wraps. */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <label className="relative block min-w-0 flex-1 sm:min-w-56">
               <span className="sr-only">{tr('Search extensions…')}</span>
               <IcSearch aria-hidden width={16} height={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fog-500" />
               <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Search extensions…')} enterKeyHint="search"
@@ -243,6 +248,7 @@ export function BrowseView({ actions, repos, adult, onAdult, onOpen, onRepos }: 
             <select value={f.lang} onChange={(e) => set({ lang: e.target.value })} aria-label={tr('Language')} className="field sm:w-56" data-ext-lang>
               {options.map((o) => <option key={o.value || 'any'} value={o.value}>{o.label}</option>)}
             </select>
+            <ExtensionRepoSelect options={repoOptions} value={repo} onChange={onRepo} />
           </div>
           {/* One quiet line under them: how many match, the repositories they come from -- a link to their sheet, in
               place of a Repositories key -- and the 18+ switch. No filter chips: Installed and Has an update were the
@@ -285,7 +291,7 @@ export function BrowseView({ actions, repos, adult, onAdult, onOpen, onRepos }: 
               {Array.from({ length: 6 }).map((_, i) => <div key={i} className="flex h-16 items-center gap-3 px-4"><div className="skeleton h-10 w-10 rounded-xl" /><div className="skeleton h-3 w-40 rounded" /></div>)}
             </div>
           ) : rows.length === 0 ? (
-            <NothingFound f={f} hiddenAdult={first.hiddenAdult} total={first.total} onClear={() => { setTyped(''); setF(NO_FILTERS); }}
+            <NothingFound f={f} hiddenAdult={first.hiddenAdult} total={first.total} onClear={() => { setTyped(''); setF(NO_FILTERS); onRepo(''); }}
               onAdult={() => onAdult(true)} />
           ) : (
             <>

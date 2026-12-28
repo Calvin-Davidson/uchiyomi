@@ -2421,6 +2421,12 @@ sheet, or for every extension at once with **Languages**) and they fold away. An
 sites in one language lists them by site instead: its sheet is headed by the extension,
 counts its sources and languages, and its **Sources** list has a search box once it is longer than twelve.
 
+**One repository at a time.** With more than one extension repository, **All repositories** above the list narrows it to
+the sources of one repository's extensions. **Add sources** has the same filter beside the language, for the catalogue,
+and the choice carries over from one to the other. The built-in engines, MangaDex, sites added by address and source
+packs come from no repository, so they are listed under **All repositories** only. **Needs attention** and **Test all**
+always cover every source.
+
 **Needs attention**, above the list, appears only while something needs you, one row each:
 
 - a source that is offline, failing or switched off and still the **main source** of some series, with how many,
