@@ -58,7 +58,7 @@ export async function stocks(): Promise<Stock[]> {
           JOIN shorts s ON s.id = i.short_id AND s.state = 'ready'
           JOIN short_views v ON v.short_id = i.short_id AND ${metSql('v')}
          WHERE i.group_id = g.id AND i.released_at IS NULL
-         GROUP BY v.user_id HAVING max(v.last_at) > now() - interval '${ASLEEP_DAYS} days'
+         GROUP BY v.user_id HAVING max(GREATEST(v.last_at, v.passed_at)) > now() - interval '${ASLEEP_DAYS} days'
          ORDER BY count(*) DESC LIMIT 1) END AS user_id) r
       CROSS JOIN LATERAL (
         SELECT COALESCE(jsonb_agg(x), '[]') AS held FROM (
@@ -137,7 +137,7 @@ async function take(s: Stock, n: number, source: string, up: boolean, adult: rea
           AND NOT EXISTS (SELECT 1 FROM short_views v WHERE v.short_id = s.id AND v.user_id = $5::uuid AND ${metSql('v')})
           AND ${fitsSql('g', 's', '$6')}
           AND NOT EXISTS (SELECT 1 FROM short_group_items i JOIN shorts t ON t.id = i.short_id
-                           WHERE i.group_id = g.id AND t.name_key = s.name_key AND t.name_key <> '' AND abs(t.pages - s.pages) <= 2)
+                           WHERE i.group_id = g.id AND i.failed IS NULL AND t.name_key = s.name_key AND t.name_key <> '' AND abs(t.pages - s.pages) <= 2)
         ORDER BY ${ORDER[s.sort]}
         LIMIT $2 FOR UPDATE OF s SKIP LOCKED),
      held AS (INSERT INTO short_group_items (group_id, short_id) SELECT $1, id FROM picked ON CONFLICT DO NOTHING RETURNING short_id),
@@ -149,7 +149,7 @@ async function take(s: Stock, n: number, source: string, up: boolean, adult: rea
 
 /**
  * Take back what is queued and no longer wanted: its groups were deleted, switched off or stopped collecting before its
- * turn came. It goes back to being a title that is merely known.
+ * turn came. It goes back to being a title that is merely known, unless it is somebody's favourite (storage.ts).
  */
 export async function dropUnwanted(): Promise<void> {
   await q(
@@ -158,5 +158,6 @@ export async function dropUnwanted(): Promise<void> {
   await q(
     `UPDATE shorts s SET state = 'measured', attempts = 0, retry_at = NULL, error = NULL
       WHERE s.state = 'queued' AND COALESCE(s.lease_until <= now(), true)
-        AND NOT EXISTS (SELECT 1 FROM short_group_items i WHERE i.short_id = s.id AND i.released_at IS NULL)`);
+        AND NOT EXISTS (SELECT 1 FROM short_group_items i WHERE i.short_id = s.id AND i.released_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM short_views v WHERE v.short_id = s.id AND v.favorited_at IS NOT NULL)`);
 }

@@ -146,6 +146,46 @@ components:
                   title: { type: [string, "null"] }
                   manual: { type: boolean }
   schemas:
+    ShortMine:
+      type: object
+      description: What the calling account has done with a short.
+      required: [page, completed, favorite, hidden, disliked, seenAt]
+      properties:
+        page: { type: integer, description: "Where they were, counted over the whole short; 0 when not started, or read." }
+        completed: { type: boolean }
+        favorite: { type: boolean }
+        hidden: { type: boolean }
+        disliked: { type: boolean }
+        seenAt: { type: [string, "null"], format: date-time }
+    ShortCard:
+      type: object
+      required: [id, title, here, pages, mine]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        author: { type: [string, "null"] }
+        summary: { type: [string, "null"] }
+        tags: { type: array, items: { type: string } }
+        lang: { type: [string, "null"] }
+        source: { type: object, properties: { id: { type: string }, name: { type: [string, "null"] } } }
+        url: { type: [string, "null"], description: Its page on its own site. }
+        publishedAt: { type: [string, "null"], format: date-time }
+        adult: { type: boolean }
+        here: { type: boolean, description: "False only in favorites, history and hidden: it cannot be opened now." }
+        chapters: { type: integer }
+        pages:
+          type: array
+          description: "Every page's [width, height], over all its chapters; nulls where unknown."
+          items: { type: array, items: { type: [integer, "null"] }, minItems: 2, maxItems: 2 }
+        strip: { type: boolean, description: Its pages are tall and scroll rather than turn. }
+        rtl: { type: boolean }
+        v: { type: string, description: "Changes with the short's files; the `v` of its image addresses." }
+        group:
+          type: [object, "null"]
+          description: The group it came through, of those this account may see.
+          properties: { id: { type: string, format: uuid }, name: { type: string } }
+        seriesId: { type: [string, "null"], description: "The library's own series, when this short is one." }
+        mine: { $ref: '#/components/schemas/ShortMine' }
     ShortGroupSettings:
       type: object
       description: What a Short Group can be set to. Each field on its own; one left out keeps its value, or takes the default.
@@ -1908,7 +1948,7 @@ paths:
     get:
       tags:
         - auth
-      summary: "The calling account: id, username, role, permissions, settings, `talk` (since v0.90.0: whether this server has chapter comments) and `kind`: `password` for every account until profiles that open without a password exist (`open`, `hybrid`), `desktop-owner` for the desktop app's own account."
+      summary: "The calling account: id, username, role, permissions, settings, `talk` (since v0.90.0: whether this server has chapter comments), `shorts` (whether this server has Shorts and the account may use it) and `kind`: `password` for every account until profiles that open without a password exist (`open`, `hybrid`), `desktop-owner` for the desktop app's own account."
       operationId: getAuthMe
       security:
         - bearer: []
@@ -6766,6 +6806,268 @@ paths:
           description: Not authenticated
         "404":
           description: Not found, or not visible to this account
+  /api/shorts/feed:
+    get:
+      tags:
+        - shorts
+      summary: A page of shorts to read.
+      description: >-
+        `forYou`, `following`, `discover` and `group` are chosen for this account a batch at a time and written down, so the
+        order holds while new shorts come in, and `next` leads through it: what they have not met first, and once that has run
+        out what they met longest ago. `favorites`, `history` and `hidden` are the account's own lists, latest first; what
+        cannot be opened any more stays in them with `here: false`, without a reason. A page can hold fewer than `limit`, or
+        none, and still have a `next`. Without `adult=1` 18+ shorts are left out, and the first page says `adultHidden` when
+        there were any.
+      operationId: getApiShortsFeed
+      parameters:
+        - name: feed
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [forYou, following, discover, group, favorites, history, hidden]
+            default: forYou
+        - name: group
+          in: query
+          required: false
+          description: The Short Group, with `feed=group` and only then.
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          description: "`next` of the page before. One that has expired starts a new feed."
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 8
+        - name: adult
+          in: query
+          required: false
+          description: 1 with Show 18+ on.
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{content: [ShortCard], next, adultHidden?}"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, next]
+                properties:
+                  content: { type: array, items: { $ref: '#/components/schemas/ShortCard' } }
+                  next: { type: [string, "null"] }
+                  adultHidden: { type: boolean }
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/{id}:
+    get:
+      tags:
+        - shorts
+      summary: One short.
+      description: >-
+        For anybody who may open it: it is in a public group, in one of their own, or among their favourites, and within their
+        age limit. Everything else is the same 404.
+      operationId: getApiShortsId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "The short, as a feed has it"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortCard' }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such short, or not one this account may open now; or the server runs without SHORTS"
+  /api/shorts/{id}/view:
+    put:
+      tags:
+        - shorts
+      summary: Report what was on the screen of a short since the last report.
+      description: >-
+        The server decides what it amounts to. Under three seconds with one page seen is a glance: the short stays away for
+        three days, and nothing else is kept. It counts as read once its last page was reached, most of its pages were on
+        screen and the time fits its length. None of it reaches reading statistics, streaks or trackers. While the account
+        reads in Incognito only the place is kept.
+      operationId: putApiShortsIdView
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [page, top, shown, ms]
+              properties:
+                page: { type: integer, minimum: 1, description: "The page on screen, counted over all its chapters." }
+                top: { type: integer, minimum: 0, description: "How many pages have been reached. A tall page is reached at its end." }
+                shown: { type: integer, minimum: 0, description: Pages that were on screen long enough to read since the last report. }
+                ms: { type: integer, minimum: 0, maximum: 600000, description: Time on screen since the last report. }
+                more: { type: boolean, description: Not the first report of this look at it. }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "What is now kept of it for this account"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortMine' }
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such short, or not one this account may open now; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/{id}/mark:
+    put:
+      tags:
+        - shorts
+      summary: Favourite a short, hide it, ask for less like it, or mark it read. Or take that back.
+      description: >-
+        Only the fields named change. A favourite stays readable for as long as it is one, whatever becomes of its group. On a
+        short from the account's history whose files are gone, `favorite: true` has it downloaded again; that takes an account
+        that may download.
+      operationId: putApiShortsIdMark
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                favorite: { type: boolean }
+                hidden: { type: boolean }
+                disliked: { type: boolean }
+                read: { type: boolean, description: "false starts it over from its first page." }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "What is now kept of it for this account"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortMine' }
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such short, or not one this account may open now; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/history:
+    delete:
+      tags:
+        - shorts
+      summary: Clear this account's Shorts history.
+      description: >-
+        Views and time read go with it. Favourites and hidden shorts stay, and what was in it does not come up as new again.
+      operationId: deleteApiShortsHistory
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{ok, removed}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "The server runs without SHORTS"
+  /api/shorts/history/{id}:
+    delete:
+      tags:
+        - shorts
+      summary: Take one short out of this account's history.
+      operationId: deleteApiShortsHistoryId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{ok}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "Not in the history; or the server runs without SHORTS"
+  /api/shorts/reset:
+    post:
+      tags:
+        - shorts
+      summary: Start this account's recommendations over.
+      description: >-
+        What they did until now no longer counts for what For you picks. Favourites, history and hidden shorts stay.
+      operationId: postApiShortsReset
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{ok}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "The server runs without SHORTS"
   /api/shorts/groups:
     get:
       tags:
@@ -6779,7 +7081,7 @@ paths:
         - bearer: []
       responses:
         "200":
-          description: "{content: [{id, name, description, visibility, mine, manage, followed, sort, ready, unread, sources, readAt, settings?, status?}]}"
+          description: "{content: [{id, name, description, visibility, mine, manage, followed, sort, ready, unread, sources, readAt, cover, art: [{id, v}], settings?, status?}]}"
         "401":
           description: Not authenticated
         "403":
@@ -6821,6 +7123,112 @@ paths:
           description: "`too_many_groups`"
         "429":
           description: Too many in a minute
+  /api/shorts/options:
+    get:
+      tags:
+        - shorts
+      summary: What a Short Group can be made of.
+      description: >-
+        The sources this account may collect from, whether it may make another group and why not, make one public (`publish`), and
+        let 18+ titles in (`adult`). `alone`: the source can list its one-shots by themselves. `max` is null for no limit.
+      operationId: getApiShortsOptions
+      parameters:
+        - name: adult
+          in: query
+          required: false
+          description: 1 with Show 18+ on.
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{sources: [{id, name, lang, adult, alone, standing}], adultHidden, make: {ok, why, have, max}, publish, adult}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "The server runs without SHORTS"
+  /api/shorts/groups/preview:
+    post:
+      tags:
+        - shorts
+      summary: What settings would let in, before anything is saved.
+      description: >-
+        Asks up to six of the sources for the first page of what they list, and says how many of those titles could fit, how many
+        each filter keeps out, and up to 24 that could. What a source answered is kept for ten minutes for this account alone, and
+        whether the server knows a title already is not said. How long a title is takes opening it: see `preview/length`.
+      operationId: postApiShortsGroupsPreview
+      parameters:
+        - name: adult
+          in: query
+          required: false
+          description: 1 with Show 18+ on.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ShortGroupSettings'
+              required:
+                - sources
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{looked, could, out: {lang, tagsAny, tagsNone, adult}, sources: [{id, name, looked, could, tagged, problem}], notAsked, content: [{id, source, title, author, cover, url, lang, tags, adult}], adultHidden?}"
+        "400":
+          description: "`bad_request` with the fields, or `adult_source`"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts, or `downloads_off` or `age_limit`"
+        "404":
+          description: "The server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/preview/length:
+    post:
+      tags:
+        - shorts
+      summary: How long a title of a preview is.
+      description: >-
+        Only one this account has just been shown. Counted no further than the limits given; `exact` is false when it stopped there.
+      operationId: postApiShortsGroupsPreviewLength
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [source, title, maxPages, maxChapters]
+              properties:
+                source: { type: string }
+                title: { type: string, description: "The title's `id` in the preview." }
+                maxPages: { type: integer, minimum: 1, maximum: 1000 }
+                maxChapters: { type: integer, minimum: 1, maximum: 50 }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{chapters, pages, exact}"
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "Not a title this account was just shown; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+        "502":
+          description: "`unavailable`: the source did not say"
   /api/shorts/groups/{id}:
     get:
       tags:
@@ -7040,6 +7448,182 @@ paths:
           description: "The account may not use Shorts"
         "404":
           description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+  /api/shorts/groups/{id}/activity:
+    get:
+      tags:
+        - shorts
+      summary: What became of a group's titles.
+      description: >-
+        For those who may change it. `coming` is every title on its way, on the first page only; `content` the others, latest first.
+        `state` is one of waiting, loading, retrying, ready, failed and gone.
+      operationId: getApiShortsGroupsIdActivity
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+        - name: adult
+          in: query
+          required: false
+          description: 1 with Show 18+ on.
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{coming, content, next}, of {id, title, author, url, source, state, at, chapters, pages, bytes, error, retryAt, kept}"
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/{id}/titles/{short}:
+    put:
+      tags:
+        - shorts
+      summary: Keep a title whatever the group's limits say, or no longer.
+      operationId: putApiShortsGroupsIdTitlesShort
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: short
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kept]
+              properties:
+                kept: { type: boolean }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{ok, kept}"
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group or title in it, or not one this account may change; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+    delete:
+      tags:
+        - shorts
+      summary: Take a title out of a group.
+      description: >-
+        The group does not pick it again by itself. Its files go once no other group holds it and nobody has it as a favourite.
+      operationId: deleteApiShortsGroupsIdTitlesShort
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: short
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "OK"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group or title in it, or not one this account may change; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/{id}/cover:
+    put:
+      tags:
+        - shorts
+      summary: Give a group a cover, or take it away.
+      description: >-
+        A picture as a data URL, the first page of one of the group's shorts, or `reset` for its newest shorts side by side again.
+      operationId: putApiShortsGroupsIdCover
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [dataUrl]
+                  properties: { dataUrl: { type: string, description: "data:image/...;base64,..." } }
+                - type: object
+                  additionalProperties: false
+                  required: [short]
+                  properties: { short: { type: string, format: uuid } }
+                - type: object
+                  additionalProperties: false
+                  required: [reset]
+                  properties: { reset: { type: boolean, enum: [true] } }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "The group, as GET answers it"
+        "400":
+          description: "`bad_request` with the fields, or `bad_image`"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may change; a short the group does not hold; or the server runs without SHORTS"
+        "413":
+          description: The picture is too large
+        "429":
+          description: Too many in a minute
   /api/admin/shorts:
     get:
       tags:
@@ -8723,6 +9307,111 @@ paths:
           description: Not authenticated
         "404":
           description: Not found, or not visible to this account
+  /img/shorts/{id}/page/{n}:
+    get:
+      tags:
+        - images
+      summary: One page of a short (1-based), counted over all its chapters.
+      description: >-
+        Whether the account may open the short is asked for every page. Every no is the same 404.
+      operationId: getImgShortsIdPageN
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: n
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: fit
+          in: query
+          required: false
+          description: "The width (64-2000) a screen shows the page at, as on /img/books/{id}/page/{n}."
+          schema:
+            type: integer
+        - name: v
+          in: query
+          required: false
+          description: The short's `v`. Only a cache-buster; the server ignores it.
+          schema:
+            type: string
+      security:
+        - imgCookie: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: "No such page, or not a short this account may open; or the server runs without SHORTS"
+  /img/shorts/{id}/cover:
+    get:
+      tags:
+        - images
+      summary: A short's first page at 400 px.
+      description: >-
+        For one in the account's own lists whose pages cannot be opened now, the cover its source has.
+      operationId: getImgShortsIdCover
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: v
+          in: query
+          required: false
+          description: The short's `v`. Only a cache-buster; the server ignores it.
+          schema:
+            type: string
+      security:
+        - imgCookie: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: "No cover, or not a short this account may know of; or the server runs without SHORTS"
+  /img/shorts/groups/{id}/cover:
+    get:
+      tags:
+        - images
+      summary: The cover somebody gave a Short Group.
+      description: >-
+        For anybody who may see the group. Webp, 1000 px at most. A private group's is sent `no-store`.
+      operationId: getImgShortsGroupsIdCover
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: v
+          in: query
+          required: false
+          description: The group's `cover`. Only a cache-buster; the server ignores it.
+          schema:
+            type: string
+      security:
+        - imgCookie: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: "It has none, or no such group for this account; or the server runs without SHORTS"
   /img/sources/cover:
     get:
       tags:

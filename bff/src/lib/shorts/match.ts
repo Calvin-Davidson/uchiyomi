@@ -29,14 +29,20 @@ const adultAllowedSql = (g: string): string =>
  * `unread`: the title has not been opened yet, and what its listing left out may still turn up. Missing tags and a
  * missing language are then no reason to pass it by.
  */
-export function tasteSql(g: string, s: string, adult: string, o: { unread?: boolean } = {}): string {
+export const tasteSql = (g: string, s: string, adult: string, o: { unread?: boolean } = {}): string =>
+  `(${Object.values(tasteParts(g, s, adult, o)).join(' AND ')})`;
+
+/** The same one by one: a preview says which of them keeps titles out (preview.ts). */
+export function tasteParts(g: string, s: string, adult: string, o: { unread?: boolean } = {}): Record<'lang' | 'tagsAny' | 'tagsNone' | 'adult', string> {
   // Whole arrays compared, not a subquery over each: this is asked of every counted title of a source at a time. Both
   // sides are trimmed as they are stored.
   const tagged = (col: 'tags_any' | 'tags_none') => `lower(${s}.genres::text)::text[] && lower(${g}.${col}::text)::text[]`;
-  return `((${g}.langs = '{}'${o.unread ? ` OR ${s}.lang IS NULL` : ''} OR COALESCE(${s}.lang = ANY(${g}.langs) OR split_part(${s}.lang, '-', 1) = ANY(${g}.langs), false))
-    AND (${g}.tags_any = '{}'${o.unread ? ` OR ${s}.genres = '{}'` : ''} OR ${tagged('tags_any')})
-    AND NOT (${tagged('tags_none')})
-    AND (${adultAllowedSql(g)} OR NOT ${adultTitleSql(s, adult)}))`;
+  return {
+    lang: `(${g}.langs = '{}'${o.unread ? ` OR ${s}.lang IS NULL` : ''} OR COALESCE(${s}.lang = ANY(${g}.langs) OR split_part(${s}.lang, '-', 1) = ANY(${g}.langs), false))`,
+    tagsAny: `(${g}.tags_any = '{}'${o.unread ? ` OR ${s}.genres = '{}'` : ''} OR ${tagged('tags_any')})`,
+    tagsNone: `NOT (${tagged('tags_none')})`,
+    adult: `(${adultAllowedSql(g)} OR NOT ${adultTitleSql(s, adult)})`,
+  };
 }
 
 /** Its chapters and pages, once they are counted. */

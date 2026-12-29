@@ -1,4 +1,5 @@
 import { keys, t as tr } from '../i18n';
+import { onShortsScreen } from '../immersive';
 import type { NavRing } from '../serverDownloads';
 
 const LABELS = keys('Home', 'Library', 'Search', 'Discover', 'Offline', 'You');
@@ -49,7 +50,7 @@ export function navigationPresentation(options: {
   path: string; auth: NavigationAuth; offlineHome?: boolean; offlineLibrary?: boolean; downloader: boolean; admin: boolean; ring?: NavRing; blocked?: boolean;
 }): NavigationPresentation {
   const { path, auth, downloader, admin, ring } = options;
-  const state: NavigationPresentation = { auth, blocked: !!options.blocked, immersive: route(path, '/reader'), selected: selectedDestination(path), items: [], secondary: [] };
+  const state: NavigationPresentation = { auth, blocked: !!options.blocked, immersive: route(path, '/reader') || onShortsScreen(path), selected: selectedDestination(path), items: [], secondary: [] };
   if (auth === 'loading' || auth === 'anon') return state;
   state.items = PRIMARY_DESTINATIONS.filter(i => i.id !== 'discover' || downloader).map(i => ({
     id: i.id, label: tr(i.label).slice(0, 120), enabled: auth === 'authed' || i.id === 'offline' || (i.id === 'home' && !!options.offlineHome) || (i.id === 'library' && !!options.offlineLibrary),

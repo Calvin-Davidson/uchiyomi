@@ -364,6 +364,11 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // Shorts leave nothing here. A feed goes through a few hundred pages a sitting, which would push the library's covers out
+  // of the image cache, and a page of somebody's private Short Group is no business of a cache every account shares. The
+  // next short is loaded ahead by the page itself (web/components/ShortsFeed.tsx).
+  if (url.pathname.startsWith('/img/shorts/') || url.pathname.startsWith('/api/shorts')) return;
+
   if (url.pathname.startsWith('/img/')) {
     e.respondWith(staleWhileRevalidate(req, IMG, true));
     return;

@@ -588,7 +588,8 @@ test('a sheet on a page with the bottom nav clears it; only the reader\'s sheets
   // The critic's gap: a Sheet opened without `overBottomNav` on a page that has the nav puts its last rows
   // under the bar, and it would be measured as a reader sheet. Reintroduce by dropping `overBottomNav` from
   // the chapter filter sheet: "components/ChapterFilterSheet.tsx opens a Sheet without overBottomNav" fails.
-  const READER = new Set(['components/ChapterSheet.tsx', 'components/PageGrid.tsx']);
+  // Shorts has the whole screen too, without the bar (lib/immersive.ts).
+  const READER = new Set(['components/ChapterSheet.tsx', 'components/PageGrid.tsx', 'components/ShortsSheets.tsx']);
   const files = walk(join(ROOT, 'app')).concat(walk(join(ROOT, 'components')));
   let sheets = 0;
   for (const f of files) {

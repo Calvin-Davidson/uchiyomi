@@ -42,10 +42,12 @@ const ageOf = (s: SourceSeries): number | null => (adultSourceSeries(s) ? 18 : s
 /** How long a title with nothing to read waits before a listing that shows it again gets it opened again. */
 const UNFIT_AGAIN_DAYS = 14;
 
-/** Put a page of titles in the catalogue. Answers how many it had not seen before. */
-async function remember(src: SourceAdapter, items: readonly SourceSeries[]): Promise<number> {
+/** One title as a listing has it, cleaned. */
+export interface ListedTitle { id: string; title: string; key: string; author: string | null; cover: string | null; url: string | null; age: number | null; genres: string[] }
+/** A page of a listing: each title once, without what names nothing. */
+export function listedTitles(items: readonly SourceSeries[]): ListedTitle[] {
   const seen = new Set<string>();
-  const rows = items.flatMap((s) => {
+  return items.flatMap((s) => {
     const id = tidy(s.sourceId, 1000);
     const title = tidy(s.title, 300);
     if (!id || !title || seen.has(id)) return [];
@@ -55,6 +57,11 @@ async function remember(src: SourceAdapter, items: readonly SourceSeries[]): Pro
       genres: (s.genres ?? []).flatMap((g) => tidy(g, 60) ?? []).slice(0, 60),
     }];
   });
+}
+
+/** Put a page of titles in the catalogue. Answers how many it had not seen before. */
+async function remember(src: SourceAdapter, items: readonly SourceSeries[]): Promise<number> {
+  const rows = listedTitles(items);
   if (!rows.length) return 0;
   const lang = sourceLanguage(src.id);
   const out = await q<{ fresh: boolean }>(
@@ -224,21 +231,44 @@ export async function chaptersOf(src: SourceAdapter, seriesId: string): Promise<
 }
 
 /**
+ * The pages of these chapters, no further than `cap`: longer than that and nobody wants the title, so why ask how much
+ * longer. Sources that state a chapter's pages in its list (MangaDex) cost nothing here, the others a request a chapter.
+ */
+export async function countPages(src: SourceAdapter, chapters: PlannedChapter[], cap: { chapters: number; pages: number }): Promise<{ pages: number | null; exact: boolean }> {
+  let pages = 0;
+  let counted = 0;
+  if (chapters.length <= cap.chapters) {
+    for (const c of chapters) {
+      if (!c.pages) {
+        c.pages = (await ask(src, 'pages', () => src.getPageUrls(c.sourceId))).length;
+        if (!c.pages) throw new Error('its page list came back empty');
+      }
+      pages += c.pages;
+      counted++;
+      if (pages > cap.pages) break;
+    }
+  }
+  return { pages: counted ? pages : null, exact: counted === chapters.length };
+}
+
+/**
  * Open one title some of these groups may want, and count it: its chapters, then their pages, no further than the
  * longest any group on this source would take. 'none' when there is none to open, 'failed' when it could not be counted.
- *
- * Sources that state a chapter's page count in its list (MangaDex) cost one request; the others one more per chapter.
  */
 export async function countNext(src: SourceAdapter, groups: readonly string[], adult: readonly string[]): Promise<'none' | 'took' | 'failed'> {
-  const [t] = await quick<ShortRow>(
+  const [t] = await quick<ShortRow & { wanted: string[] }>(
     `UPDATE shorts SET lease_until = now() + interval '15 minutes' WHERE id = (
        SELECT s.id FROM shorts s
         WHERE s.source_id = $1 AND s.state IN ('found', 'measured') AND NOT s.pages_exact
           AND COALESCE(s.retry_at <= now(), true) AND COALESCE(s.lease_until <= now(), true)
           AND EXISTS (SELECT 1 FROM short_groups g WHERE g.id = ANY($2::uuid[]) AND ${worthCountingSql('g', 's', '$3')})
         ORDER BY s.rand LIMIT 1 FOR UPDATE SKIP LOCKED)
-     RETURNING ${SHORT_COLS}`, [src.id, groups, adult]);
+     RETURNING ${SHORT_COLS}, ARRAY(SELECT g.id::text FROM short_groups g WHERE g.id = ANY($2::uuid[]) AND ${worthCountingSql('g', 'shorts', '$3')}) AS wanted`, [src.id, groups, adult]);
   if (!t) return 'none';
+  // Told to each group it was opened for, and to no other: how many titles somebody else's had opened is theirs to know.
+  const tell = () => q(
+    `UPDATE short_group_sources gs SET opened = gs.opened + 1, fitted = gs.fitted + CASE WHEN ${fitsSql('g', 's', '$4')} THEN 1 ELSE 0 END
+       FROM short_groups g, shorts s WHERE gs.source_id = $1 AND gs.group_id = ANY($2::uuid[]) AND g.id = gs.group_id AND s.id = $3`, [src.id, t.wanted, t.id, adult]);
   try {
     const cap = await one<{ chapters: number; pages: number }>(
       `SELECT max(g.max_chapters) AS chapters, max(g.max_pages) AS pages
@@ -247,22 +277,10 @@ export async function countNext(src: SourceAdapter, groups: readonly string[], a
     if (!chapters.length) {
       await q(`UPDATE shorts SET state = 'unfit', chapters = 0, measured_at = now(), lease_until = NULL, retry_at = NULL, attempts = 0,
                       error = $2 WHERE id = $1`, [t.id, 'no chapter that can be read']);
+      await tell();
       return 'took';
     }
-    let pages = 0;
-    let counted = 0;
-    if (chapters.length <= (cap?.chapters ?? 0)) {
-      for (const c of chapters) {
-        if (!c.pages) {
-          c.pages = (await ask(src, 'pages', () => src.getPageUrls(c.sourceId))).length;
-          if (!c.pages) throw new Error('its page list came back empty');
-        }
-        pages += c.pages;
-        counted++;
-        if (pages > (cap?.pages ?? 0)) break;
-      }
-    }
-    const exact = counted === chapters.length;
+    const { pages, exact } = await countPages(src, chapters, { chapters: cap?.chapters ?? 0, pages: cap?.pages ?? 0 });
     const dates = chapters.map((c) => Date.parse(c.publishedAt ?? '')).filter(Number.isFinite);
     const now = await one<{ fits: boolean; tags: boolean }>(
       `UPDATE shorts s SET chapters = $2, pages = $3, pages_exact = $4, chapter_list = $5, lang = COALESCE(s.lang, $6), published_at = COALESCE($7, s.created_at)
@@ -270,11 +288,12 @@ export async function countNext(src: SourceAdapter, groups: readonly string[], a
         RETURNING s.genres <> '{}' AS tags,
           EXISTS (SELECT 1 FROM short_groups g JOIN short_group_sources gs ON gs.group_id = g.id AND gs.source_id = s.source_id
                    WHERE ${lengthSql('g', 's')}) AS fits`,
-      [t.id, chapters.length, counted ? pages : null, exact, exact ? JSON.stringify(chapters) : null,
+      [t.id, chapters.length, pages, exact, exact ? JSON.stringify(chapters) : null,
         canonLang(chapters[0].lang), dates.length ? new Date(Math.max(...dates)) : null]);
     // Its tags have to be known before a group may take it, or a filter would let through what it was made to keep out.
     if (now?.fits && !now.tags && !t.details) await readDetails(src, t);
     await q(`UPDATE shorts SET state = 'measured', measured_at = now(), lease_until = NULL, retry_at = NULL, attempts = 0, error = NULL WHERE id = $1`, [t.id]);
+    await tell();
   } catch (e) {
     if (e instanceof SourceRefused) {
       await q('UPDATE shorts SET lease_until = NULL WHERE id = $1', [t.id]);

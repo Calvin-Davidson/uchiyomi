@@ -172,6 +172,8 @@ interface Opts {
   headers?: Record<string, string>;
   /** Bind delayed or multi-request work to the account that started it. Never sent to the server. */
   expectedOwnerId?: string | null;
+  /** Let the request finish after the page has gone: the last word on what was being read when a tab is closed. */
+  keepalive?: boolean;
 }
 
 /**
@@ -208,6 +210,7 @@ async function raw(path: string, opts: Opts, retry: boolean,
     body,
     credentials: 'include',
     signal: opts.signal,
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
   assertAccount(owner, epoch);
 

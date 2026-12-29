@@ -615,25 +615,26 @@ break and the scheduler's one-minute look, so a test can watch a chapter land. L
 
 ## Shorts
 
-`SHORTS=on` turns on collecting. It is being built in steps: today the server finds, downloads and cleans up shorts, and
-groups are made through the API ([api.md](api.md#shorts)). The screens to read and manage them come next.
+`SHORTS=on` puts **Shorts** in the menu: one-shots and other short titles to read one after another
+([USAGE](USAGE.md#shorts-short-reads-one-after-another)), which the server finds, downloads and cleans up by itself. Without it
+there is no trace of Shorts in the app, and the server collects nothing.
 
 A **Short Group** names sources and filters (pages, chapters, language, tags), and the server keeps it stocked: about 30
 unread shorts, more as they are read, nothing once nobody has opened it for two weeks. Files go into `.shorts` inside the
 download folder, in a library of their own that no shelf, search, feed or reader app lists.
 
 - It needs the built-in library: with `LIBRARY_BACKEND=komga` the setting is ignored and the log says so.
-- **Limits**, for an admin to change with `PATCH /api/admin/shorts`: 20 GB in all, 5 GB and 5 groups per member, 300
+- **Limits**, for an admin to change under **Admin → Settings → Shorts**: 20 GB in all, 5 GB and 5 groups per member, 300
   titles a day. `MIN_FREE_GB` holds here as everywhere.
-- A member who may download can make private groups. Making one public takes an admin, or the `canPublishShorts`
-  permission. A member limited to certain libraries has no Shorts until the `shorts` library is among theirs.
+- A member who may download can make private groups. Making one public takes an admin, or **Can publish Short Groups** on
+  the member's card. A member limited to certain libraries has no Shorts until **Shorts** is ticked among theirs.
 - Of a member's private group an admin sees that there is one and how much disk it takes, and nothing else.
 - It asks one thing of a site at a time, waits for sweeps, repairs, the daily source check and anybody's own download
   there, and leaves a site that refuses to its cooldown.
 
-⚠️ **Before going back to a release from before Shorts**, remove what was collected with `DELETE /api/admin/shorts` and wait
-until `GET /api/admin/shorts` says `removing: false`. An older release does not know that library is special and would
-show it to everybody, private groups' titles included.
+⚠️ **Before going back to a release from before Shorts**, use **Admin → Settings → Shorts → Remove all shorts** and wait until
+the page no longer says that they are being removed. An older release does not know that library is special and would show
+it to everybody, private groups' titles included.
 
 ## The nightly repair
 

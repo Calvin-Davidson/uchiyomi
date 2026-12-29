@@ -7,7 +7,7 @@ import { Mark, Wordmark } from './Brand';
 import { RingIcon } from './ProgressRing';
 import { ringProps } from './DownloadsRing';
 import { useHealthSummary, HEALTH_HREF } from './HealthAlert';
-import { IcHome, IcGrid, IcBookmark, IcPlus, IcClock, IcMoments, IcDownload, IcShield, IcChevronRight, IcSearch, IcUser } from './icons';
+import { IcHome, IcGrid, IcBookmark, IcPlus, IcClock, IcMoments, IcDownload, IcShield, IcChevronRight, IcSearch, IcShorts, IcUser } from './icons';
 import { useAuth, canDownload } from '@/lib/auth';
 import { keys, t as tr } from '@/lib/i18n';
 import { isDesktop, DESKTOP_HIDDEN } from '@/lib/desktop';
@@ -32,7 +32,7 @@ import type { NavRing } from '@/lib/serverDownloads';
 // notices' band (lib/layers.ts).
 
 // `keys()` is the identity function; it exists so these reach the translation extractor (lib/i18n.ts).
-const LABELS = keys('Home', 'Library', 'Lists', 'Discover', 'Reading history', 'Moments', 'Offline', 'Admin', 'Search', 'You');
+const LABELS = keys('Home', 'Library', 'Lists', 'Discover', 'Reading history', 'Moments', 'Offline', 'Admin', 'Search', 'You', 'Shorts');
 
 interface Item {
   href: string;
@@ -40,7 +40,7 @@ interface Item {
   Icon: (p: { width?: number; height?: number; className?: string }) => ReactNode;
   match: (p: string) => boolean;
   /** Who sees it: everyone unless said. */
-  only?: 'downloaders' | 'admins' | 'browser';
+  only?: 'downloaders' | 'admins' | 'browser' | 'shorts';
 }
 
 const MAIN: Item[] = [
@@ -48,6 +48,8 @@ const MAIN: Item[] = [
   { href: '/library', label: LABELS[1], Icon: IcGrid, match: (p) => p.startsWith('/library') || p.startsWith('/series') },
   { href: '/collections', label: LABELS[2], Icon: IcBookmark, match: (p) => p.startsWith('/collection') },
   { href: '/discover', label: LABELS[3], Icon: IcPlus, match: (p) => p.startsWith('/discover'), only: 'downloaders' },
+  // Only on a server that has it, and for an account that may use it (lib/auth.tsx User.shorts).
+  { href: '/shorts', label: LABELS[10], Icon: IcShorts, match: (p) => p.startsWith('/shorts'), only: 'shorts' },
 ];
 const MORE: Item[] = [
   { href: '/history', label: LABELS[4], Icon: IcClock, match: (p) => p.startsWith('/history') },
@@ -60,8 +62,8 @@ const SEARCH: Item = { href: '/search', label: LABELS[8], Icon: IcSearch, match:
 const PROFILE: Item = { href: '/profile', label: LABELS[9], Icon: IcUser, match: (p) => p.startsWith('/profile') || p.startsWith('/settings') };
 
 /** What the rail shows, worked out from who is looking: a pure function, so a test can hold it. */
-export function sidebarItems(o: { downloader: boolean; admin: boolean; desktop: boolean; nativeCompact?: boolean }): { main: Item[]; more: Item[]; admin: Item | null } {
-  const keep = (i: Item) => (i.only === 'downloaders' ? o.downloader : i.only === 'browser'
+export function sidebarItems(o: { downloader: boolean; admin: boolean; desktop: boolean; nativeCompact?: boolean; shorts?: boolean }): { main: Item[]; more: Item[]; admin: Item | null } {
+  const keep = (i: Item) => (i.only === 'downloaders' ? o.downloader : i.only === 'shorts' ? !!o.shorts : i.only === 'browser'
     ? !(o.desktop && (DESKTOP_HIDDEN.navHrefs as readonly string[]).includes(i.href))
     : true);
   const main = MAIN.filter(keep), more = MORE.filter(keep);
@@ -103,7 +105,7 @@ export function Sidebar({ nativeCompact = false }: { nativeCompact?: boolean }) 
   // and clickable over every scrim.
   const covered = layers.dialog > 0;
 
-  const { main, more, admin } = sidebarItems({ downloader, admin: isAdmin, desktop: isDesktop(), nativeCompact });
+  const { main, more, admin } = sidebarItems({ downloader, admin: isAdmin, desktop: isDesktop(), nativeCompact, shorts: user?.shorts });
   const flagged = admin && tone && health ? `${tr(admin.label)} · ${headlineText(health) ?? tr('Health')}` : null;
 
   const link = (i: Item, extra?: { badge?: ReactNode; icon?: ReactNode; name?: string; mark?: string; sub?: { text: string; href: string } }) => {

@@ -171,7 +171,9 @@ On a computer the menu is a slim sidebar down the side (since v0.65.0): **Home**
 rails), **Library**, **Lists**, **Discover**, **Reading history**, **Moments**, **Offline** and **Admin**. Rest the
 pointer on it, or Tab into it, and it opens with their names. The top bar holds search, the **Updates** bell and your
 profile; **Check for new chapters** is a key on **Updates**. On a phone the bar along the bottom has **Home**,
-**Library**, **Search**, **Discover**, **Offline** and **You**.
+**Library**, **Search**, **Discover**, **Offline** and **You**. On a server with [Shorts](#shorts-short-reads-one-after-another)
+the sidebar has **Shorts** too, and on a phone it takes **Search**'s place in the bar; search is then a key at the top of
+**Home**.
 
 **Customize Home** (since v0.66.0): the key at the end of the greeting's line lists Home's rails — *Keep reading*,
 *For you*, *New episodes*, your lists and the rest — each with arrows to move it up or down (or drag a row to where it
@@ -2154,6 +2156,98 @@ translated once per language and kept, so reading it again costs nothing.
   Hugging Face).
 - Not in Uchiyomi Desktop yet. Chapters downloaded for offline reading show the original pages.
 
+### Shorts: short reads, one after another
+
+One-shots and other short titles, a screen to each: finish one, swipe up, and the next is there. The server finds and
+downloads them by itself. Only where whoever runs the server turned it on with `SHORTS=on`
+([CONFIGURATION](CONFIGURATION.md#shorts)).
+
+**Opening it.** **Shorts** is in the sidebar on a computer. On a phone it takes **Search**'s place in the bottom bar, and
+search moves to the key at the top of **Home**. In the iPhone and iPad app the bar stays as it is, and that key opens
+Shorts.
+
+**The first time** there is nothing to read yet, and Shorts asks what you feel like: pick a few moods, or none for a bit of
+everything, and a language where there is more than one, then **Start**. That makes a first **Short Group** of your own, seen
+by nobody else, and its first shorts are there a few minutes later; the page fills by itself. **Set up a group myself**
+opens the whole form instead ([below](#short-groups-what-the-server-collects)). If your account cannot make a group, the
+page says why.
+
+**Getting around.**
+
+| | Next or previous short | Next or previous page | Show or hide the controls |
+|---|---|---|---|
+| Touch | Swipe up or down | Swipe sideways, or tap an edge | Tap the middle |
+| Keyboard | ↓ or ↑ | ← or →, **Space** | **C** |
+| Mouse | The wheel, one short a notch | **Shift** and the wheel, or click an edge | Click the middle |
+
+Pinch, double-tap or double-click to come closer; while you are, dragging moves the page and nothing turns. A webtoon's
+tall pages scroll inside their short, and the next swipe after the end goes on. **L** puts a short in your favourites,
+**F** is full screen and **Esc** leaves. A short opens on the page you left it on.
+
+**The keys beside the page** are **Favourite**, **Mark read**, **Hide** (it does not come up again) and **Share**, a link
+that opens for anybody on the server who may read that short. Tap the title for its **Details**. **⋯** has the page on its
+own site, **Less like this**, the reading direction (as each series does, or always one way) and **Go on to the next short
+after the last page**, which is off until you turn it on.
+
+**Feeds.** The name at the top opens the list; **Manage** in it goes to the Short Groups themselves:
+
+- **For you** mixes everything you can see, most to your liking first: from the tags, authors, sources and groups of what
+  you finish, favourite and hide. It never shows two in a row by one author, keeps any one source from taking over, and
+  now and then brings something quite different. Swiping past something at once is not held against it.
+- **Following** is the Short Groups you gave a star in this list, **Discover** every public one, and each group also has a
+  feed of its own.
+- **Favourites** and **Reading history** are shelves of covers. Tap one to read from there, ✕ to take it out, **Clear
+  history** to empty it. The server removes files after a while; a short whose files are gone says *No longer here*, and
+  **Get it again** fetches it and puts it in your favourites. A favourite is kept for as long as it is one, even when its
+  group is gone.
+- **⋯ → Hidden shorts** has what you put away, to show again. **Reset recommendations** beside it makes **For you** forget
+  what you like; your favourites and history stay.
+
+What you have read does not come up again until there is nothing new left. A short counts as read when you got to its last
+page and took the time for it, not when you flicked through.
+
+**What stays separate.** Shorts are not in your library, search, *Updates* or the reader apps, and reading them does not
+count for your statistics, streaks, the weekly board or trackers. **Incognito reading** holds here too: your place is kept,
+your history is not. What you read, favourite and hide is yours alone, and a private group is seen by nobody else.
+
+### Short Groups: what the server collects
+
+A **Short Group** says what to look for: on which sources, how long, with which tags. The server keeps each one filled with
+unread shorts by itself. **Manage** in the list of feeds opens them, and so does **Ctrl-K / ⌘K** by the name *Short Groups*.
+
+**The list** has your own first, then the ones everybody on the server can read. A card says how many shorts the group
+holds and how many you have not read, how much space they take, when it last looked for new ones, what it is doing now,
+and whether one of its sources has a problem. **Start reading** opens its feed, the star follows it, and **⋯** has the rest.
+Of a group that is not yours you can **Make my own copy** and change that.
+
+**A group's page** says in a sentence what the group is doing, and when nothing comes in, why not. Below that is every
+source, with when it was last checked, how many titles were opened there and how many of them fit: a source that gives a
+group nothing is easy to spot. Then the titles on their way, and under **Activity** what became of the others. **⋯** on a
+title can **Protect from cleanup**, open it on its own site, or **Remove from this group**.
+
+**Making one**, or **Edit**:
+
+- **Who sees it**: *Only me*, and nobody else can see it: an admin sees how many groups you have and how much space they
+  take, and nothing else. Or *Everybody*, which an admin has to allow your account.
+- **Sources**. One that *lists one-shots separately*, as MangaDex does, fills a group fastest. Most sites have no such list:
+  the server opens titles there one by one to find the short ones, and a site of long series has hardly any.
+- **What it collects**: how many pages (1 to 60 to begin with, over the whole short), how many chapters at most (one), which
+  languages where a source has several, the tags you want and the ones you do not, and whether 18+ titles may come in.
+  Those are still only shown with **Show 18+** on.
+- **Downloads**: **Automatic downloads**, how many unread shorts to keep ready, how often to check for new titles, and the
+  order. **Limits** has the most it may hold, in shorts and in space, and removing old or read ones after some days. When a
+  group is full, shorts that have been read make room, never unread ones.
+
+The **Preview** beside the form (below it on a phone) shows what the settings would let in before anything is saved or
+downloaded: titles from the first page of each source, how many could fit, and what keeps the others out. How long a title
+is only shows once it is opened; **Check their length** does that for eight at a time. Saving other filters later takes the
+shorts that no longer fit out of the group.
+
+**⋯ on a group of yours**: **Change cover** (its newest shorts side by side, one of its shorts, or a picture of your own),
+**Check for new titles** now, **Stop downloads**, **Turn off** (it is in no feed and collects nothing), **Remove its shorts…**
+and **Delete…**. The last two take files away only where no other group holds the short and nobody has it as a favourite, and
+what people have read stays in their history.
+
 ---
 
 ## 6. Discover & add new series
@@ -2704,9 +2798,10 @@ Reachable from **Admin** at the foot of your profile's list, or directly at `/ad
 the server's hero — whether every check passes, the counts and **Scan library now**, in full above Overview and as a
 band above the other pages — and then one list (since v0.88.0), grouped by what you are doing: **Overview** and
 **Health**; **Library** (Libraries, Sources, Art); **People** (Members, Sessions, Activity); and **Settings** (Server,
-Series & chapters, Downloads, Maintenance, Notifications). The tasks that were a tab of their own are on
-**Maintenance**, under the nightly backup and repair, each with *Run now*. On a computer the list stays beside the page;
-on a phone the hero and the list are the first screen, and a tap opens the page with a key back to the list.
+Series & chapters, Downloads, Maintenance, Notifications, and Shorts on a server that has it). The tasks that were a tab
+of their own are on **Maintenance**, under the nightly backup and repair, each with *Run now*. On a computer the list
+stays beside the page; on a phone the hero and the list are the first screen, and a tap opens the page with a key back
+to the list.
 Every page has an address — `/admin/?tab=health`, `/admin/?tab=maintenance` and so on — so a refresh, the Back
 button, a bookmark or a language change keeps you where you were. Overview is plain `/admin/`. The same is true of the
 profile: `/profile/?tab=general`, `/profile/?tab=connections`, `/profile/?tab=account`. Addresses from before still
@@ -3547,7 +3642,9 @@ profile that opens from your home network with no password (§2): never an admin
 in with it from anywhere else. Choose who manages it, the account that switches to it from its profile photo; under
 the switch, Members says the address the server sees you at and whether that is at home. **Remove password** leaves
 such a profile opening at home alone. **Can make profiles** lets a member add up to six of their own, under
-**Profile → Account → Profiles**; each starts with no more than that member may see. On a server that signs in through its provider only (since v0.63.0), Members makes no
+**Profile → Account → Profiles**; each starts with no more than that member may see. On a server with Shorts, **Can publish
+Short Groups** lets a member make a group everybody can read, and **Shorts** is among the libraries a member can be limited
+to: without it they have no Shorts. On a server that signs in through its provider only (since v0.63.0), Members makes no
 account and resets no password: a card says where accounts come from instead, the provider's sign-in, and whether
 it makes new ones (`OIDC_ALLOW_SIGNUP`). Everything else here works as before.
 
@@ -3766,8 +3863,8 @@ stuck.
 
 ![Settings](shots/admin-settings.webp)
 
-**Settings** (`/admin/?tab=Settings`) is five categories (since v0.86.0), with a box above them that finds any setting
-by name; on a phone the categories are a list, and a tap opens one. **Server**: the server name, an **Open
+**Settings** (`/admin/?tab=Settings`) is five categories (since v0.86.0), six with Shorts, with a box above them that
+finds any setting by name; on a phone the categories are a list, and a tap opens one. **Server**: the server name, an **Open
 registration** switch (let anyone sign up: the sign-in screen then offers *Create an account*, section 2), **When
 someone signs up** (what a new member starts with, set on Members), **Check for updates** and the anonymous **install
 count**, each of the last two with a fold (*How this works* / *What is sent, once a day*) that spells out exactly what
@@ -3786,6 +3883,10 @@ its next chapter is due by the release radar; *Check now* and everything you sta
 **Leading zeros in chapter file names** (section 3) are under *More options*. **Maintenance**: the **Nightly backup** — *Off*, or the time it runs — and **Backups to keep** (section 12
 has both), **Repair the library nightly** — *Off*, *Safe repair* or *Fix everything* — the job described under *Health*
 above, and, when the extension engine is configured, **Update extensions automatically** and its check interval.
+**Shorts**, on a server with `SHORTS=on`: **Collect shorts** (off, nothing new is looked for or downloaded, for anybody), what is
+in use, **Space for Shorts (GB)** and **Titles a day**, **Groups for each member** and **Space for each member (GB)**, how much each
+member's groups take (never which groups, or what is in them), and **Remove all shorts**, which also has to be done before
+going back to a version without Shorts.
 **Notifications** (since v0.43.0): where new chapters and server problems are sent besides this browser — see the next
 section. Switches and menus save the moment they change; text and number fields save when you leave them or press
 Enter, and each row says *Saved* beside itself. Only the scanlation groups have a Save button (**Save scanlator

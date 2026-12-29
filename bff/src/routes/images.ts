@@ -811,7 +811,7 @@ export async function pageForScreen(input: Buffer, type: string, w: number): Pro
   return out && out.buffer.length < input.length ? out : keep;
 }
 /** `?fit=` as the reader sends it: the widths a page is fitted to, else nothing (the page as it is). */
-const fitOf = (v: unknown): number => {
+export const fitOf = (v: unknown): number => {
   const n = Number(v);
   return Number.isInteger(n) && n >= 64 && n <= 2000 ? n : 0;
 };
@@ -861,6 +861,13 @@ export const serveLibBookThumb = async (req: FastifyRequest, reply: FastifyReply
 export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply, id: string, pageNo: number, w: number, fit = 0, tl: string | null = null, tlAll = false) => {
   const abs = await bookFileAbs(id, vc(req));
   if (!abs) return reply.code(404).send({ error: 'no_book' });
+  return serveBookFilePage(req, reply, id, abs, pageNo, w, fit, tl, tlAll);
+};
+/**
+ * The same, of a file the caller has already resolved. ⚠️ Nothing below asks who is looking: serveLibBookPage has the
+ * library's rules checked, and a short's page (routes/shorts.ts) has its groups', which visible() knows nothing about.
+ */
+export const serveBookFilePage = async (req: FastifyRequest, reply: FastifyReply, id: string, abs: string, pageNo: number, w: number, fit = 0, tl: string | null = null, tlAll = false) => {
   // The reader changes ?cv= after reversible page edits. The disk cache must identify the new bytes too,
   // otherwise a fresh browser URL would still be answered with the old cached page.
   const fileStat = await stat(abs).catch(() => null);
@@ -1219,33 +1226,37 @@ export default async function imageRoutes(app: FastifyInstance) {
     // squeezing it to 400 gave the discover hero a 400x84 image stretched across a 1920px box, which reads
     // as no art at all rather than as a low-quality one. Whitelisted rather than free-form so this cannot
     // become a request to render someone's 8000px file.
-    const width = w === '1600' ? 1600 : w === '800' ? 800 : 400;
-    // The width is part of the cache key, or the first variant fetched would be served for every size.
-    // ⚠️ `srccover2`, not `srccover`. Every entry written under the old prefix may be a grey placeholder
-    // stored as though it were the cover, and there is no way to tell one from a real cover without decoding
-    // it. Changing the namespace makes the whole poisoned generation unreachable in one line and lets the
-    // cache's own LRU reclaim it; the browser-side copies are dropped by the version token on the URL.
-    return serveImage(req, reply, `srccover2:${width}:${u}`, async () => {
-      let input: Buffer;
-      try {
-        input = await sourceCoverInput(u, source);
-      } catch (e) {
-        // A value that is not a URL is a caller's mistake, not a bad minute on someone's CDN: it cannot be
-        // retried into working, and every affected tile answered 500 with a TypeError in the log. Serve the
-        // placeholder -- a missing cover is what the reader sees either way.
-        //
-        // ONLY for that case. A genuine fetch failure must keep erroring, because `Img` answers a failed
-        // proxy by retrying `fallbackSrc` (the direct URL), and a placeholder served with 200 would look
-        // like a success and take that second chance away.
-        if (!(e instanceof UnfetchableCoverUrl)) throw e;
-        // `store: false` -- serve it, do not remember it. This used to be written under the real cover's key
-        // and served `immutable, max-age=31536000`: a year of grey for what may have been one bad minute on a
-        // CDN, or a single DNS hiccup (ssrfGuard maps a failed lookup to the same refusal).
-        return { buffer: await coverPlaceholder(width), contentType: 'image/webp', store: false };
-      }
-      const buffer = await sharp(input).resize({ width, withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
-      return { buffer, contentType: 'image/webp' };
-    });
+    return serveSourceCover(req, reply, u, source, w === '1600' ? 1600 : w === '800' ? 800 : 400);
+  });
+}
+
+/** A cover from where its source keeps it, `width` wide. The caller has checked that this viewer may be shown it. */
+export async function serveSourceCover(req: FastifyRequest, reply: FastifyReply, u: string, source: string | undefined, width: number) {
+  // The width is part of the cache key, or the first variant fetched would be served for every size.
+  // ⚠️ `srccover2`, not `srccover`. Every entry written under the old prefix may be a grey placeholder
+  // stored as though it were the cover, and there is no way to tell one from a real cover without decoding
+  // it. Changing the namespace makes the whole poisoned generation unreachable in one line and lets the
+  // cache's own LRU reclaim it; the browser-side copies are dropped by the version token on the URL.
+  return serveImage(req, reply, `srccover2:${width}:${u}`, async () => {
+    let input: Buffer;
+    try {
+      input = await sourceCoverInput(u, source);
+    } catch (e) {
+      // A value that is not a URL is a caller's mistake, not a bad minute on someone's CDN: it cannot be
+      // retried into working, and every affected tile answered 500 with a TypeError in the log. Serve the
+      // placeholder -- a missing cover is what the reader sees either way.
+      //
+      // ONLY for that case. A genuine fetch failure must keep erroring, because `Img` answers a failed
+      // proxy by retrying `fallbackSrc` (the direct URL), and a placeholder served with 200 would look
+      // like a success and take that second chance away.
+      if (!(e instanceof UnfetchableCoverUrl)) throw e;
+      // `store: false` -- serve it, do not remember it. This used to be written under the real cover's key
+      // and served `immutable, max-age=31536000`: a year of grey for what may have been one bad minute on a
+      // CDN, or a single DNS hiccup (ssrfGuard maps a failed lookup to the same refusal).
+      return { buffer: await coverPlaceholder(width), contentType: 'image/webp', store: false };
+    }
+    const buffer = await sharp(input).resize({ width, withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+    return { buffer, contentType: 'image/webp' };
   });
 }
 

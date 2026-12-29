@@ -1,5 +1,5 @@
-// Shorts: the groups that decide what is collected, and the server's limits on them. Registered only while SHORTS is on
-// (server.ts), so without it every address here is unknown.
+// Shorts: the feeds and their pages, the groups that decide what is collected, and the server's limits on them.
+// Registered only while SHORTS is on (server.ts), so without it every address here is unknown.
 //
 // ⚠️ Nothing answered here may be kept by a cache on the way: a group can turn private, or go, between two requests.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -9,17 +9,29 @@ import { actsAsAdmin, authenticate, requireAdmin, roleOf, userIdOf } from '../li
 import { logAudit } from '../lib/audit';
 import { one, q } from '../lib/db';
 import { freeBytes } from '../lib/downloader';
+import { ART_BODY_LIMIT } from '../lib/seriesArt';
 import { mayUseShorts, type Viewer } from '../lib/shorts/access';
+import { dropTitle, groupActivity, keepTitle } from '../lib/shorts/activity';
+import { groupCover, setCover } from '../lib/shorts/cover';
+import { cards, DEALT, dealtPage, LISTED, listedPage, type DealtKind, type ListedKind } from '../lib/shorts/feed';
 import {
   clearGroup, deleteGroup, duplicateGroup, followGroup, groupPatchBody, groupViews, GroupRefused, newGroupBody, refreshGroup, saveGroup,
 } from '../lib/shorts/groups';
+import { coverAddress, pageFile } from '../lib/shorts/pages';
+import { groupOptions, previewGroup, previewLength } from '../lib/shorts/preview';
 import { diskUse } from '../lib/shorts/storage';
 import { ensureShortsLibrary, GB, saveShortsSettings, shortsSettings } from '../lib/shorts/store';
-import { kickShorts, serverWait } from '../lib/shorts/worker';
-import { viewCtxFor } from '../lib/visibility';
+import { forget, markShort, recordView, resetTaste } from '../lib/shorts/views';
+import { serverWait, shortsSwitched } from '../lib/shorts/worker';
+import { hideAdult, viewCtxFor, type ViewCtx } from '../lib/visibility';
+import { authorizeImageRequest, fitOf, serveBookFilePage, serveSourceCover } from './images';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = { error: 'not_found' } as const;
+const idIn = (req: FastifyRequest, of: 'id' | 'short' = 'id'): string | null => {
+  const id = (req.params as Record<string, string>)[of];
+  return UUID.test(id) ? id : null;
+};
 
 const settingsBody = z.object({
   paused: z.boolean(),
@@ -29,22 +41,107 @@ const settingsBody = z.object({
   perDay: z.number().int().min(1).max(10_000),
 }).partial().strict();
 
+const feedQuery = z.object({
+  feed: z.enum([...DEALT, ...LISTED]).default('forYou'),
+  group: z.string().regex(UUID).optional(),
+  cursor: z.string().max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(8),
+}).refine((b) => (b.feed === 'group') === !!b.group, { path: ['group'] });
+
+const viewBody = z.object({
+  page: z.number().int().min(1).max(10_000),
+  top: z.number().int().min(0).max(10_000),
+  shown: z.number().int().min(0).max(10_000),
+  ms: z.number().int().min(0).max(600_000),
+  more: z.boolean().optional(),
+}).strict();
+
+/** What a preview tries: the settings as they would be saved, of which only the sources have to be there. */
+const previewBody = groupPatchBody.required({ sources: true });
+const lengthBody = z.object({
+  source: z.string().min(1).max(200), title: z.string().min(1).max(1000),
+  maxPages: groupPatchBody.shape.maxPages.unwrap(), maxChapters: groupPatchBody.shape.maxChapters.unwrap(),
+}).strict();
+const coverBody = z.union([z.object({ dataUrl: z.string() }).strict(), z.object({ short: z.string().regex(UUID) }).strict(), z.object({ reset: z.literal(true) }).strict()]);
+
+const markBody = z.object({ favorite: z.boolean(), hidden: z.boolean(), disliked: z.boolean(), read: z.boolean() }).partial().strict()
+  .refine((b) => Object.keys(b).length > 0);
+
+/** Two plugins, for the two ways of knowing who is asking: an <img> brings a cookie, everything else a token. */
 export default async function shortsRoutes(app: FastifyInstance) {
+  await app.register(shortsApi);
+  await app.register(shortsImages);
+}
+
+/**
+ * The pages and covers. ⚠️ Who may open one is asked for every image (lib/shorts/pages.ts), and every no is the same 404:
+ * an address of a short in somebody else's private group answers as one that never was. As in imageRoutes, the prefix
+ * is guarded at the root, and here again for a plugin mounted by itself.
+ */
+async function shortsImages(app: FastifyInstance) {
+  app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!(req as any).viewCtx) {
+      await authorizeImageRequest(app, req, reply);
+      if (reply.sent) return reply;
+    }
+    const ctx = (req as any).viewCtx as ViewCtx;
+    if (!ctx.userId || !mayUseShorts(ctx)) return gone(reply);
+    (req as any).shortsViewer = { userId: ctx.userId, admin: false, ctx } satisfies Viewer;
+  });
+  const gone = (reply: FastifyReply) => reply.code(404).header('cache-control', 'private, no-store').send(NOT_FOUND);
+  // What is theirs alone no browser keeps, as with a private library (privateLibrary.ts privateResponseHeaders). Vary: a
+  // service worker from before Shorts would put it away unasked.
+  const alone = (req: FastifyRequest) => { (req as any).shortIsTheirs = true; };
+  app.addHook('onSend', async (req, reply, payload) => {
+    if ((req as any).shortIsTheirs) reply.header('cache-control', 'private, no-store').header('vary', '*');
+    return payload;
+  });
+
+  /** Page n, counted over all its chapters. `fit`: the width it is shown at, as the reader asks (images.ts pageForScreen). */
+  app.get('/img/shorts/:id/page/:n', async (req, reply) => {
+    const id = idIn(req);
+    const n = Number((req.params as { n: string }).n);
+    const f = id && Number.isInteger(n) && n > 0 ? await pageFile((req as any).shortsViewer, id, n) : null;
+    if (!f) return gone(reply);
+    if (!f.shared) alone(req);
+    return serveBookFilePage(req, reply, f.book, f.abs, f.page, 0, fitOf((req.query as Record<string, unknown>).fit));
+  });
+
+  /** Its first page; for one in the viewer's own lists whose pages are not here, the cover its source has. */
+  app.get('/img/shorts/:id/cover', async (req, reply) => {
+    const id = idIn(req);
+    if (!id) return gone(reply);
+    const v = (req as any).shortsViewer as Viewer;
+    const f = await pageFile(v, id, 1);
+    if (!f?.shared) alone(req);
+    if (f) return serveBookFilePage(req, reply, f.book, f.abs, f.page, 400);
+    const far = await coverAddress(v, id);
+    return far ? serveSourceCover(req, reply, far.url, far.source, 400) : gone(reply);
+  });
+
+  /** The cover somebody gave a group. `v` in its address changes with it (groups.ts `cover`). */
+  app.get('/img/shorts/groups/:id/cover', async (req, reply) => {
+    const id = idIn(req);
+    const c = id ? await groupCover(id, (req as any).shortsViewer) : null;
+    if (!c) return gone(reply);
+    if (!c.shared) alone(req);
+    return reply.type('image/webp').header('cache-control', 'private, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').send(c.webp);
+  });
+}
+
+async function shortsApi(app: FastifyInstance) {
   // server.ts registers the limiter at the root; a test that mounts this plugin bare gets it here (comments.ts's way).
   if (!app.hasDecorator('createRateLimit')) await app.register(rateLimit, { global: false });
   app.addHook('preHandler', authenticate);
   app.addHook('preHandler', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store');
-    const ctx = await viewCtxFor(userIdOf(req), roleOf(req));
+    // Show 18+ (`?adult=1`) decides what a feed offers unasked, and nothing else here: opening a short asks other rules.
+    const ctx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) });
     (req as any).viewCtx = ctx;
     (req as any).shortsViewer = { userId: userIdOf(req), admin: actsAsAdmin(req), ctx } satisfies Viewer;
     if (!mayUseShorts(ctx)) return reply.code(403).send({ error: 'forbidden', message: 'Your account has no access to Shorts.' });
   });
   const viewer = (req: FastifyRequest): Viewer => (req as any).shortsViewer as Viewer;
-  const idOf = (req: FastifyRequest): string | null => {
-    const { id } = req.params as { id: string };
-    return UUID.test(id) ? id : null;
-  };
   /** A refusal is an answer; anything else is for the server's error handler. */
   const refused = (reply: FastifyReply, e: unknown) => {
     if (!(e instanceof GroupRefused)) throw e;
@@ -58,10 +155,78 @@ export default async function shortsRoutes(app: FastifyInstance) {
   });
   const answer = async (id: string, v: Viewer) => (await groupViews(v, id))[0] ?? null;
 
+  // ---- reading ----------------------------------------------------------------------------------------------------
+
+  app.get('/api/shorts/feed', perAccount('feed', 120), async (req, reply) => {
+    const b = feedQuery.safeParse(req.query ?? {});
+    if (!b.success) return bad(reply, b.error);
+    const { feed, group, cursor, limit } = b.data;
+    const page = (LISTED as readonly string[]).includes(feed)
+      ? await listedPage(viewer(req), feed as ListedKind, cursor, limit)
+      : await dealtPage(viewer(req), feed as DealtKind, group ?? null, cursor, limit);
+    return page ?? reply.code(404).send(NOT_FOUND);
+  });
+
+  app.get('/api/shorts/:id', async (req, reply) => {
+    const id = idIn(req);
+    const [card] = id ? await cards(viewer(req), [id]) : [];
+    return card?.here ? card : reply.code(404).send(NOT_FOUND);
+  });
+
+  app.put('/api/shorts/:id/view', perAccount('view', 240), async (req, reply) => {
+    const id = idIn(req);
+    if (!id) return reply.code(404).send(NOT_FOUND);
+    const b = viewBody.safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    return (await recordView(viewer(req), id, b.data)) ?? reply.code(404).send(NOT_FOUND);
+  });
+
+  app.put('/api/shorts/:id/mark', perAccount('mark', 120), async (req, reply) => {
+    const id = idIn(req);
+    if (!id) return reply.code(404).send(NOT_FOUND);
+    const b = markBody.safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    return (await markShort(viewer(req), id, b.data)) ?? reply.code(404).send(NOT_FOUND);
+  });
+
+  app.delete('/api/shorts/history', async (req) => ({ ok: true, removed: await forget(viewer(req)) }));
+
+  app.delete('/api/shorts/history/:id', async (req, reply) => {
+    const id = idIn(req);
+    if (!id || !(await forget(viewer(req), id))) return reply.code(404).send(NOT_FOUND);
+    return { ok: true };
+  });
+
+  app.post('/api/shorts/reset', async (req) => {
+    await resetTaste(viewer(req));
+    return { ok: true };
+  });
+
+  // ---- groups -----------------------------------------------------------------------------------------------------
+
   app.get('/api/shorts/groups', async (req) => ({ content: await groupViews(viewer(req)) }));
 
+  /** What a group can be made of, and whether this account may make one: all the editor has to know first. */
+  app.get('/api/shorts/options', async (req) => groupOptions(viewer(req)));
+
+  app.post('/api/shorts/groups/preview', perAccount('preview', 20), async (req, reply) => {
+    const b = previewBody.safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    try { return await previewGroup(b.data, viewer(req)); } catch (e) { return refused(reply, e); }
+  });
+
+  app.post('/api/shorts/groups/preview/length', perAccount('length', 60), async (req, reply) => {
+    const b = lengthBody.safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    const { source, title, maxPages, maxChapters } = b.data;
+    // The site did not say, or refused: nothing is known, and that is the answer.
+    const length = await previewLength(source, title, { pages: maxPages, chapters: maxChapters }, viewer(req)).catch(() => 'failed' as const);
+    if (length === 'failed') return reply.code(502).send({ error: 'unavailable', message: 'The source did not say how long it is.' });
+    return length ?? reply.code(404).send(NOT_FOUND);
+  });
+
   app.get('/api/shorts/groups/:id', async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     const g = id && await answer(id, viewer(req));
     return g || reply.code(404).send(NOT_FOUND);
   });
@@ -79,7 +244,7 @@ export default async function shortsRoutes(app: FastifyInstance) {
   });
 
   app.patch('/api/shorts/groups/:id', perAccount('save', 30), async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     if (!id) return reply.code(404).send(NOT_FOUND);
     const b = groupPatchBody.safeParse(req.body ?? {});
     if (!b.success) return bad(reply, b.error);
@@ -100,7 +265,7 @@ export default async function shortsRoutes(app: FastifyInstance) {
   });
 
   app.delete('/api/shorts/groups/:id', async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     if (!id) return reply.code(404).send(NOT_FOUND);
     try {
       const g = await deleteGroup(id, viewer(req));
@@ -110,7 +275,7 @@ export default async function shortsRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/shorts/groups/:id/duplicate', perAccount('save', 30), async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     if (!id) return reply.code(404).send(NOT_FOUND);
     const b = z.object({ name: newGroupBody.shape.name.optional() }).strict().safeParse(req.body ?? {});
     if (!b.success) return bad(reply, b.error);
@@ -121,7 +286,7 @@ export default async function shortsRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/shorts/groups/:id/refresh', perAccount('refresh', 10), async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     if (!id) return reply.code(404).send(NOT_FOUND);
     try {
       await refreshGroup(id, viewer(req));
@@ -130,15 +295,53 @@ export default async function shortsRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/shorts/groups/:id/clear', perAccount('save', 30), async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     if (!id) return reply.code(404).send(NOT_FOUND);
     try {
       return { ok: true, released: await clearGroup(id, viewer(req)) };
     } catch (e) { return refused(reply, e); }
   });
 
+  /** What became of its titles. Lines, not settings: read again and again while somebody looks on. */
+  app.get('/api/shorts/groups/:id/activity', perAccount('activity', 120), async (req, reply) => {
+    const id = idIn(req);
+    if (!id) return reply.code(404).send(NOT_FOUND);
+    const b = z.object({ cursor: z.string().max(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) }).safeParse(req.query ?? {});
+    if (!b.success) return bad(reply, b.error);
+    try { return await groupActivity(id, b.data.cursor, b.data.limit, viewer(req)); } catch (e) { return refused(reply, e); }
+  });
+
+  app.put('/api/shorts/groups/:id/titles/:short', perAccount('title', 120), async (req, reply) => {
+    const [id, short] = [idIn(req), idIn(req, 'short')];
+    if (!id || !short) return reply.code(404).send(NOT_FOUND);
+    const b = z.object({ kept: z.boolean() }).strict().safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    try { return await keepTitle(id, short, b.data.kept, viewer(req)) ? { ok: true, kept: b.data.kept } : reply.code(404).send(NOT_FOUND); } catch (e) { return refused(reply, e); }
+  });
+
+  app.delete('/api/shorts/groups/:id/titles/:short', perAccount('title', 120), async (req, reply) => {
+    const [id, short] = [idIn(req), idIn(req, 'short')];
+    if (!id || !short) return reply.code(404).send(NOT_FOUND);
+    try { return await dropTitle(id, short, viewer(req)) ? { ok: true } : reply.code(404).send(NOT_FOUND); } catch (e) { return refused(reply, e); }
+  });
+
+  /** An uploaded picture comes as a data URL, as every picture the app takes does; the body limit is theirs. */
+  app.put('/api/shorts/groups/:id/cover', { ...perAccount('cover', 20), bodyLimit: ART_BODY_LIMIT }, async (req, reply) => {
+    const id = idIn(req);
+    if (!id) return reply.code(404).send(NOT_FOUND);
+    const b = coverBody.safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    try {
+      const v = viewer(req);
+      await setCover(id, 'reset' in b.data ? null : b.data, v);
+      const g = await answer(id, v);
+      if (g?.visibility === 'public') await logAudit('shorts.group_update', { userId: v.userId, detail: { group: id, name: g.name, cover: !('reset' in b.data) }, req });
+      return g ?? reply.code(404).send(NOT_FOUND);
+    } catch (e) { return refused(reply, e); }
+  });
+
   app.put('/api/shorts/groups/:id/follow', async (req, reply) => {
-    const id = idOf(req);
+    const id = idIn(req);
     if (!id) return reply.code(404).send(NOT_FOUND);
     const b = z.object({ on: z.boolean() }).strict().safeParse(req.body ?? {});
     if (!b.success) return bad(reply, b.error);
@@ -183,8 +386,9 @@ export default async function shortsRoutes(app: FastifyInstance) {
     }
     await saveShortsSettings(b.data);
     await logAudit('shorts.settings', { userId: userIdOf(req), detail: b.data, req });
-    kickShorts();
-    return { settings: (({ removing: _r, ...s }) => s)(await shortsSettings()) };
+    const { removing, ...settings } = await shortsSettings();
+    shortsSwitched({ paused: settings.paused, removing });
+    return { settings };
   });
 
   /**
@@ -194,7 +398,7 @@ export default async function shortsRoutes(app: FastifyInstance) {
   app.delete('/api/admin/shorts', { preHandler: requireAdmin }, async (req, reply) => {
     await saveShortsSettings({ paused: true, removing: true });
     await logAudit('shorts.remove_all', { userId: userIdOf(req), detail: { gb: Math.round(((await diskUse()).total / GB) * 10) / 10 }, req });
-    kickShorts();
+    shortsSwitched({ paused: true, removing: true });
     return reply.code(202).send({ ok: true, removing: true });
   });
 }

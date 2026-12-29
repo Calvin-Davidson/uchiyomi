@@ -29,7 +29,9 @@ export type SettingsCondition =
   /** v0.90.0: the household has chapter comments -- two or more members on the owned library, not Uchiyomi Desktop. */
   | 'talk'
   /** The current native wrapper exposes Profile's device-local server controls. */
-  | 'native-app-controls';
+  | 'native-app-controls'
+  /** The server runs with SHORTS=on (lib/auth.tsx User.shorts). */
+  | 'shorts';
 
 export interface SettingsCategory {
   /** The page's `?tab=` (lower case; an older capitalised tab name is read case-blind). */

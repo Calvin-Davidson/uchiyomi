@@ -64,7 +64,7 @@ const TASK_IDS = (() => {
 test('every destination lands where it says: a real page, one of its pages, and a card that page draws', () => {
   // Reintroduce a section without its id (drop `id="notice-chapters"` from AdminSettings.tsx), or a page that is gone
   // (`?tab=providers`): the destination is named here by its key.
-  assert.ok(PAGES_OF['/admin/'].length === 13 && PAGES_OF['/profile/'].length === 8, 'the consoles\' pages were not read');
+  assert.ok(PAGES_OF['/admin/'].length === 14 && PAGES_OF['/profile/'].length === 8, 'the consoles\' pages were not read');
   for (const d of DESTINATIONS) {
     const u = new URL(d.href, 'http://x');
     assert.ok(['/admin/', '/profile/', '/admin/import/'].includes(u.pathname), `${d.key}: ${u.pathname} is not a page this lists`);
@@ -222,7 +222,7 @@ test('getting there: another page is a push, another tab of this page a whole lo
 test('the palette lists them after the series under their own heading, and goes there the way arrival() says', () => {
   // Reintroduce the palette without destinations, or `router.push` for every row: these fail by name.
   const pal = code(read('components/CommandPalette.tsx'));
-  assert.match(pal, /const places = useMemo\(\(\) => findDestinations\(q, \{ admin: isAdmin, desktop: isDesktop\(\) \}\), \[q, isAdmin\]\);/, 'the palette does not ask for destinations');
+  assert.match(pal, /const places = useMemo\(\(\) => findDestinations\(q, \{ admin: isAdmin, desktop: isDesktop\(\), shorts: user\?\.shorts \}\), \[q, isAdmin, user\?\.shorts\]\);/, 'the palette does not ask for destinations');
   assert.match(pal, /\.\.\.results\.map\(\(s\) => \(\{ kind: 'series' as const, series: s \}\)\),\s*\.\.\.places\.map\(\(p\) => \(\{ kind: 'place' as const, place: p \}\)\),\s*\.\.\.shownActions\.map/,
     'the destinations are not between the series and the actions');
   assert.match(pal, /\{rows\[i - 1\]\?\.kind !== 'place' && <p [^>]*>\{tr\('Pages and settings'\)\}<\/p>\}/, 'the destinations have no heading of their own');
@@ -242,7 +242,7 @@ test('the palette lists them after the series under their own heading, and goes 
 test('the phone search page lists the same destinations under its series', () => {
   // Reintroduce the page without them: "the phone cannot find a setting" fails.
   const page = code(read('app/search/page.tsx'));
-  assert.match(page, /const places = useMemo\(\(\) => findDestinations\(debounced, \{ admin: isAdmin, desktop: isDesktop\(\), limit: 8 \}\), \[debounced, isAdmin\]\);/, 'the phone cannot find a setting');
+  assert.match(page, /const places = useMemo\(\(\) => findDestinations\(debounced, \{ admin: isAdmin, desktop: isDesktop\(\), shorts: user\?\.shorts, limit: 8 \}\), \[debounced, isAdmin, user\?\.shorts\]\);/, 'the phone cannot find a setting');
   assert.match(page, /\{places\.length > 0 && \(\s*<section data-search-places [^>]*>[\s\S]*?\{tr\('Pages and settings'\)\}[\s\S]*?\{places\.map\(\(p\) => <PlaceRow key=\{p\.key\} place=\{p\} href=\{p\.href\} \/>\)\}/,
     'the destinations are not listed under the series');
   assert.ok(page.indexOf('data-search-places') > page.indexOf('<SeriesTile'), 'the destinations come before the series');

@@ -138,6 +138,14 @@ export const IcHourglass = (p: P) => (
 export const IcGlobe = (p: P) => (
   <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.5 2.8 3.8 5.8 3.8 9s-1.3 6.2-3.8 9c-2.5-2.8-3.8-5.8-3.8-9S9.5 5.8 12 3Z" /></svg>
 );
+// Shorts: one page, and the edges of the one before it and the one after.
+export const IcShorts = (p: P) => (
+  <svg {...base(p)}><rect x="5.5" y="6" width="13" height="12" rx="2" /><path d="M8 2.8h8M8 21.2h8" /></svg>
+);
+// Share: out of a box and up. Not IcUpload, whose tray is where files go.
+export const IcShare = (p: P) => (
+  <svg {...base(p)}><path d="M12 15V3" /><path d="m8 6.5 4-3.7 4 3.7" /><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8a1.5 1.5 0 0 0-1.5-1.5H16" /></svg>
+);
 // More, for a ⋯ key whose menu holds the rarely needed things.
 export const IcMore = (p: P) => (
   <svg {...base(p)} fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>

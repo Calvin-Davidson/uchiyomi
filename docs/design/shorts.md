@@ -1,7 +1,8 @@
 # Uchiyomi Shorts: design proposal
 
-Written 2026-12-29 against v0.116.1. **Step 1, collecting, is built** (`bff/src/lib/shorts/`, `bff/src/routes/shorts.ts`);
-steps 2 to 4 are not. The four decisions at the end are made.
+Written 2026-12-29 against v0.116.1. **Steps 1 to 3, collecting, reading and managing, are built** (`bff/src/lib/shorts/`,
+`bff/src/routes/shorts.ts`, `web/app/shorts/`, `web/components/Short*.tsx`); step 4 is not. The four decisions at the end
+are made.
 
 ## The approach
 
@@ -46,7 +47,8 @@ steps 2 to 4 are not. The four decisions at the end are made.
    and sites added by URL never state one. For those, measuring means opening each chapter's page list.
 3. **No source can filter by tag or length.** `latest` and `popular` are the only listings. Step 1 adds one optional
    adapter method, `oneshots(order, page)`, which MangaDex has. A webtoon site has almost nothing that qualifies: a group
-   on one opens 60 titles, finds nothing, and says `barren`. The editor should say so up front.
+   on one opens 60 titles, finds nothing, and says `barren`. The editor says so beforehand, and the group's page afterwards:
+   how many titles were opened on each source, and how many of them fit.
 4. **Some queries skip the visibility rule.** They name the `shorts` library themselves: page hashing, KOReader hashes,
    leading-zero renames, Verify chapter files, the removed-series list, the library lists, and the routes that file a
    series in a library or change one. The admin routes also refuse the id of a short's series outright
@@ -70,28 +72,34 @@ The tables, with every column explained, are in `bff/src/lib/shortsSchema.ts`. E
 
 | Table | One row per | Holds |
 |---|---|---|
-| `short_groups`, `short_group_sources` | group | its settings and sources |
+| `short_groups`, `short_group_sources` | group | its settings and sources, and how many titles were opened for it on each |
+| `short_group_covers` | group with a cover of its own | the picture. A group without one shows its newest shorts |
 | `shorts` | title on a source | the catalogue: length, tags, language, state, and its library series while its files are here |
-| `short_group_items` | group and title | what a group holds, or once let go (`released_at`), or keeps for good (`kept`) |
+| `short_group_items` | group and title | what a group holds, or once let go (`released_at`), keeps for good (`kept`), or could not get (`failed`) |
 | `short_follows` | person and group | a favourited group |
-| `short_views` | person and short | place, time, finished, favourite, hidden, disliked. The page is counted over the whole short |
+| `short_views` | person and short | place, time, finished, favourite, hidden, disliked, swiped past. The page is counted over the whole short |
+| `short_feeds` | feed somebody has open | the ids dealt so far. Deleted two days after its last use |
 | `short_walks` | source and listing | how far `newest` and `popular` have been read |
 
 The limits are columns on `server_settings`. The `shorts` row in `libraries` is made when the feature starts, not by the
-migration: a server that never turns Shorts on has nothing for an older release to trip over. Step 2 adds `short_feeds`,
-step 3 a group's cover.
+migration: a server that never turns Shorts on has nothing for an older release to trip over.
 
 Timed with 300,000 titles, 20,000 of them downloaded, 200 groups and 60 readers with 4,000 shorts read each:
 
 | Query | Time |
 |---|---|
-| How all 200 groups stand | 330 ms |
+| How all 200 groups stand | 330 to 400 ms |
 | One group picks a title | 5 ms; 70 ms when its tags match nothing on the source |
 | Find the next title to open | 4 ms |
-| A member's list of groups | 60 ms |
+| A member's list of groups, 24 of them | 90 ms |
+| What became of a group's titles, a page | 20 ms; 45 ms when it holds 5,000 |
+| Open For You, 5,000 titles within reach | 160 to 250 ms |
+| Its next page | 110 to 170 ms when a batch is dealt, else 10 ms |
+| A page of history or favorites | 10 to 65 ms |
+| May this person open this page | 2 to 4 ms |
 
 These run without Postgres' JIT (`store.ts` `quick`): it is on in the official images, and spent 2.4 s compiling a query
-that takes 2 ms. The feed queries of step 2 will need the same.
+that takes 2 ms.
 
 ## Discovery and downloading
 
@@ -118,12 +126,13 @@ finds work.
 | Source packs | Whichever of the three they have | Varies | Varies | Varies |
 
 - **Unsupported filters.** A title whose source gives no tags never matches an included tag, and is not removed by an
-  excluded one. The editor says which of the chosen sources cannot answer which filter.
+  excluded one. The preview says which of the chosen sources name no tags in their list.
 - **Duplicates.** One row per title and source, however many groups hold it. A title the shared library already has is
   that series, and nothing is downloaded, unless some member may not open the library it is in. A group does not take a
   second title of the same name and about the same length, which is how one story from two sources looks.
-- **Retries.** After 15 minutes, 1, 4 and 16 hours, then only when somebody refreshes a group. A refusal by the source
-  (429, 403, down) is recorded where every job looks and is not charged to the title.
+- **Retries.** After 15 minutes, 1, 4 and 16 hours, then only when somebody refreshes a group; until then the group's
+  activity says what went wrong. A refusal by the source (429, 403, down) is recorded where every job looks and is not
+  charged to the title.
 - **Bounds.** 500 titles opened per source and day; after 60 in a row that no group could use, 60 per half day. After five
   in a row that could not be counted, or not be downloaded, the source rests for an hour and its groups read `failing`.
 - **Restarts and overlap.** All state is in the database. Work is claimed with `FOR UPDATE SKIP LOCKED` and a lease that
@@ -133,31 +142,36 @@ finds work.
 
 ## Feeds and recommendations
 
-- **Paging.** For You, Discover and random groups are dealt in batches into `short_feeds`, and the cursor is that feed's
-  id and position. New shorts only join later batches, so the order never shifts and going back always works.
-  Favorites, History and dated orders page by their own date.
+- **Paging.** For You, Following, Discover and groups are dealt 16 at a time into `short_feeds`, and the cursor is that
+  feed's id and position. New shorts only join later batches, so the order never shifts and going back always works.
+  Favorites, History and Hidden page by their own date.
+- **A dealt id is no permission.** Every card is looked up again as it leaves the server, and every page and cover again
+  when it is asked for. A short that stopped being theirs in between is not in the page.
 - **Candidates.** The newest 200 and a random 200 unseen, ready shorts the person may open, from the partial indexes
   above. No collection is loaded whole.
 - **Score.** Freshness, plus the person's taste in tags, authors, sources and groups, plus a little chance. Taste is
   worked out from their last 500 interactions, so there is nothing to keep in step, and *Reset recommendations* only
   moves the date it counts from.
-- **Signals.** Favorite and add to library weigh most, then finishing, then hide and dislike against. Leaving after three
-  seconds with little read is a weak signal. Leaving sooner counts for nothing.
+- **Signals.** Favorite weighs most, then finishing, then hide and dislike against. Leaving after three seconds with little
+  read is a weak signal. Leaving sooner says nothing about it: it is kept as *swiped past* (`passed_at`), which only keeps
+  the short away for three days. Otherwise a feed opened again would begin with the same ones.
 - **Variety.** Never two in a row by one author, at most three of any ten from one source when there are others, and one
   in six from outside the person's usual taste.
 - **Seen is per short, not per group**, so a short read in one group does not come back through another. When nothing
   unseen is left, the ones seen longest ago return.
-- **Read** means the last page was reached, most pages were shown, and enough time was spent for the page count.
-  Preloading never counts.
+- **Read** means the last page was reached, six in ten pages were shown, and a second was spent per page (four for a tall
+  one). The app reports what was on screen and the server decides (`views.ts`), so preloading never counts.
+- **18+.** Show 18+ decides what feeds and lists offer, as in the Library, and a feed that leaves some out says so. An age
+  limit hides them everywhere, a link included.
 
-Candidates, scoring and dealing are three modules; the scoring one is pure and can be replaced on its own.
+Candidates (`feed.ts`), scoring (`taste.ts`) and dealing (`deal.ts`) are three modules. The last two are pure, and either can be
+replaced on its own.
 
 ## Privacy and permissions
 
 Two questions decide whether someone may open a short, and both live in `access.ts`. Is it in a public group, one of their
 own, or (decision 2) their favorites? And may they open the short itself: their age limit, and for one that is the
-library's own series, the library's rules? The second is written; step 2 adds the first. Anything else is a 404, never a
-403.
+library's own series, the library's rules? Anything else is a 404, never a 403.
 
 - **A private group never steers another.** What it has fetched is offered to other groups exactly as if it were not
   here. Put first for being free, it would fill the household's open groups with whatever one member had just collected.
@@ -166,11 +180,25 @@ library's own series, the library's rules? The second is written; step 2 adds th
   own (`short_group_sources.read_at`), and one that is not collecting reads neither error nor `idle`. One trace is left:
   a title that another group already had is readable the moment a group picks it, not a minute later. That is the price
   of downloading it only once.
-- It covers feeds, groups, search, covers, pages, favorites and history alike.
+- **Nor is a preview allowed to.** Answered from the catalogue, it would come at once, and with lengths, exactly where
+  another member collects. So it always asks the sites themselves, remembers what they said for ten minutes and for that
+  person alone, and leaves lengths to a press of their own. For the same reason *Titles opened* counts what was opened for
+  that group and what it took ready measured, which looks the same; and a title that already failed for somebody else is
+  *waiting* to the group that has just picked it.
+- All of this holds for feeds, groups, search, covers, pages, favorites and history alike.
+- **History keeps the name of what they read**, also once they may not open it. It then says *No longer here* whatever the
+  reason, and carries nothing that its files tell (pages, direction), so a cleaned-up short and one whose group turned
+  private look the same.
+- The pages of a short that only their own group or their favorites hold are sent `no-store`, as a private library's are.
+  Those of a public group may stay in the browser's cache.
 - A linked library series always follows the library's own rules, so a public group cannot open a restricted library.
 - Admins see a member's private groups as a count and a size, never by name. Collecting is not listed in the Downloads
   view nor written to its log, and only public groups reach the audit log.
-- An account with an age limit below 18 is not told of a public group that takes 18+ titles.
+- An account with an age limit below 18 is not told of a public group that takes 18+ titles, nor of the 18+ titles a group
+  of its own took before it had the limit.
+- **Who may use Shorts stays as it was set** while its library is away: *Remove all shorts* takes the library's row along,
+  and the members limited to it keep their grant (`memberDefaults.ts` `grantableSql`), so none of them ends up with no
+  grant at all, which would mean every library.
 - When an account is removed its private groups go with it; its public ones become the server's own.
 - `shared` is accepted by the schema and refused by the routes until there is a screen to choose people.
 
@@ -179,7 +207,10 @@ library's own series, the library's rules? The second is written; step 2 adds th
 - Limits: total size, size and number per group, age, and days after reading. The existing free-space floor still holds.
 - A group over its limit *releases* its oldest read shorts first. Files are deleted only when no group still holds the
   short and nobody has favorited it, added it to the library or marked it to keep.
-- Deleting files leaves the title, its cover's address and everybody's history, and the short can be downloaded again.
+- Deleting files leaves the title, its cover's address and everybody's history, and the short can be downloaded again:
+  a favorite always is, which is what *Get it again* on a shelf does.
+- A file that is missing when somebody opens it (a restored backup, a folder tidied by hand) is downloaded again by itself,
+  unless the whole folder is missing: a disk that is not mounted has lost nothing.
 - Deleting a group removes its associations only.
 
 ## Adding a short to the library
@@ -193,7 +224,7 @@ library's own series, the library's rules? The second is written; step 2 adds th
 
 ## Screens
 
-`/shorts/` is full screen, like the reader.
+`/shorts/` is full screen, like the reader. *Add to library* comes with step 4; the rest is there.
 
 ```
 ┌──────────────────────────────┐
@@ -217,45 +248,54 @@ library's own series, the library's rules? The second is written; step 2 adds th
 | Keyboard | ↓ / ↑ | → / ←, Space | C |
 | Mouse | Wheel, one short a notch | Shift and wheel, or click an edge | Click the middle |
 
+Also on the keyboard: L for a favorite, F for full screen, Esc to zoom out and then to leave.
+
 - Direction follows the series, or the person's own choice. Right to left turns the sideways keys and swipes round.
 - Pinch or double-tap zooms. While zoomed, dragging pans and neither track moves.
 - After the last page it waits for a swipe, or goes on by itself if the person turns that on.
-- The previous, current and next shorts are mounted, with two pages either side of the current one. Requests for shorts
-  scrolled past are aborted. Pages are asked for at the width the screen shows.
+- The previous, current and next shorts are mounted, with two pages either side of the current one. The page in view is
+  asked for first and by itself, the ones around it once it is there, and what somebody has gone past is called off: on a
+  slow line nothing holds up the short they stopped at. Pages are asked for at the width the screen shows.
+- Both tracks are the browser's own scrolling, snapped. Chrome lets three or four in ten short, quick flicks spring back;
+  `useFlick.ts` looks just after the finger has left and sends those on. A mouse wheel moves one short a notch, a trackpad
+  one per push however long it coasts (`lib/shorts.ts` `wheelStep`).
+- On a wide screen the title and the progress stand in the margin beside an upright page, with nothing across it.
+- Tall pages scroll inside their short. Its last page counts as reached when its end shows, and a swipe from there goes on.
+- Favorites, History and Hidden open as a shelf of covers, where an entry can be taken out, and a cover opens the feed there.
+- On a phone Shorts takes Search's place in the bar, and Home has a key for search. The iPhone app draws its own bar, so
+  there Home's key opens Shorts.
 
-`/shorts/groups/` lists groups as cards: cover, name, visibility, sources, ready and unread counts, size, last refresh,
-what is downloading, and any error. Each has edit, duplicate, delete, follow, pause, refresh, clear and activity. The
-editor shows a preview of matching titles before anything is downloaded.
+`/shorts/groups/` lists groups as cards, a person's own first: cover, name, visibility, sources, ready and unread counts,
+size, last refresh, what it is doing, and whether a source has a problem. It is inside the app's own shell, unlike the feed:
+this is looking after, not reading. The feed list has a *Manage* key, and Cmd-K finds the screen by name.
 
-Opening Shorts with no groups shows one screen: languages, a few moods, and *Start*, which makes the first group.
-Admin → Settings gets a Shorts page for limits and permissions.
+- **A group's page** says what it is doing and why, in a sentence: `doingText` has one for each of the seventeen states. Below
+  it are its sources, each with what it gave; the titles on their way; and what became of the others. A title can be
+  protected from cleanup or taken out there.
+- **The editor** is one form with one Save, because the settings mean something together. Beside it (below it on a phone) is
+  the preview: the first page of each source, how many titles could fit, and why the others do not. *Check their length*
+  opens eight of them. Only what was changed is sent, and it warns when shorts will leave the group.
+- **The cover** is the four newest shorts side by side, one of the group's shorts for good, or an uploaded picture.
+- **The first time**, with no group to see, Shorts asks for a few moods and a language and makes a private group with *Start*.
+  Only sources that list their short titles alone are offered there, so the first ones come within minutes. Somebody who
+  may not make a group is told why.
+- **Admin → Settings → Shorts** has the switch for collecting, the limits, the space each member's groups take, and *Remove
+  all shorts*. A member's card has *Can publish Short Groups*, and Shorts among the libraries they can be limited to. The
+  page and what search finds of it are not there while the server has no Shorts.
 
 ## Routes
 
-Built, and described in `docs/api.md`: the groups (list, make, read, change, delete, duplicate, refresh, clear, follow) and
-the admin's limits, pause and Remove all. Still to come:
-
-```
-GET    /api/shorts/feed                    GET    /api/shorts/:id
-PUT    /api/shorts/:id/view                PUT    /api/shorts/:id/mark
-POST   /api/shorts/:id/library             DELETE /api/shorts/history
-DELETE /api/shorts/history/:id             POST   /api/shorts/reset
-GET    /api/shorts/groups/:id/activity     POST   /api/shorts/groups/preview
-PUT    /api/shorts/groups/:id/cover
-GET    /img/shorts/:id/page/:n             GET    /img/shorts/:id/cover
-```
+Built, and described in `docs/api.md`: the feeds, a short, what was viewed and marked, history, reset, pages and covers; the
+groups (list, make, read, change, delete, duplicate, refresh, clear, follow, cover, activity, one of its titles), what one
+can be made of, and the preview; and the admin's limits, pause and Remove all. Still to come:
+`POST /api/shorts/:id/library`.
 
 ## Build order
 
 1. **Collecting.** Built.
-2. **Reading.** Feeds, view tracking, the `/shorts/` screen and the menu entry. To remember:
-   - opening a feed moves `short_groups.opened_at`, or groups fall asleep after two weeks;
-   - the image route takes a short out of use when its file is missing (a restored backup, a folder removed by hand),
-     since Verify chapter files leaves shorts alone;
-   - `/auth/me` tells the web whether to show the entry.
-3. **Managing.** The groups screen, preview, activity, covers, first run, and the admin page, which also has to offer the
-   `shorts` library when a member is limited to certain ones.
-4. **Joining up.** Add to library, tuning of recommendations, documentation and translations.
+2. **Reading.** Built.
+3. **Managing.** Built.
+4. **Joining up.** Add to library, tuning of recommendations, and the last of the documentation and translations.
 
 ## Defaults
 

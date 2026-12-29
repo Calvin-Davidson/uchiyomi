@@ -83,7 +83,7 @@ export default function AdminPage() {
 }
 
 function AdminInner() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   // v0.55.4: `?section=` -- a card found by the search palette lands, once it has loaded. A row of the console's own is
   // the console's to land on (components/ConsoleLayout.tsx); this answers the rest.
   useSectionArrival();
@@ -131,7 +131,7 @@ function AdminInner() {
     <div className="min-h-screen-d px-4 lg:px-0" data-admin-console>
       {/* The foot of the list says which Uchiyomi this is (v0.55.4, #150): the place people looked for it. */}
       <ConsoleLayout index={ADMIN_SETTINGS} label={tr('Admin')} views={views} home="overview"
-        conds={{ web: !desktop, 'local-accounts': !settings.sso, extensions: settings.extensions, pointer: true, talk: false, 'native-app-controls': false }}
+        conds={{ web: !desktop, 'local-accounts': !settings.sso, extensions: settings.extensions, pointer: true, talk: false, 'native-app-controls': false, shorts: !!user?.shorts }}
         hero={(mode) => <AdminHero mode={mode} onBack={() => (window.history.length > 1 ? router.back() : router.push('/profile/'))} />}
         art={art?.seriesId ? <Backdrop seriesId={art.seriesId} className="absolute inset-0" /> : null}
         footer={<VersionLine />} />
@@ -608,6 +608,9 @@ function Members() {
                     aria-pressed={!!u.perms?.canManageProfiles} className={`btn-key ${u.perms?.canManageProfiles ? 'btn-key-accent' : ''}`}>{tr('Can make profiles')}</button>}
                   {u.role !== 'admin' && <button onClick={() => patch(u, { perms: { ...u.perms, canUploadManually: !u.perms?.canUploadManually } }, tr('Permission updated'))}
                     aria-pressed={!!u.perms?.canUploadManually} className={`btn-key ${u.perms?.canUploadManually ? 'btn-key-accent' : ''}`}>{tr('Can upload series')}</button>}
+                  {/* A Short Group everybody sees; private ones take no more than being allowed to download. */}
+                  {u.role !== 'admin' && user?.shorts && <button onClick={() => patch(u, { perms: { ...u.perms, canPublishShorts: !u.perms?.canPublishShorts } }, tr('Permission updated'))}
+                    aria-pressed={!!u.perms?.canPublishShorts} data-perm-publish-shorts className={`btn-key ${u.perms?.canPublishShorts ? 'btn-key-accent' : ''}`}>{tr('Can publish Short Groups')}</button>}
                   {/* Library access. "All libraries" is the ABSENCE of grant rows, not a full set of them, so a
                       library added next month is visible to unrestricted accounts without editing anyone. */}
                   {u.role !== 'admin' && <LibraryAccess granted={u.libraries ?? null} onSaved={inval}
@@ -1267,7 +1270,10 @@ function LibraryAccess({ granted, save: store, onSaved, nothing }: {
     queryFn: () => api<{ content: LibraryRow[] }>('/api/admin/libraries'),
     enabled: open,
   });
-  const libs = data?.content ?? [];
+  // Shorts is a library to a member's grants and nowhere else (bff lib/shorts/access.ts), so its list leaves it out. Left
+  // out here too, unticking "All libraries" would take Shorts from somebody without a word.
+  const { user } = useAuth();
+  const libs: Array<Pick<LibraryRow, 'id' | 'name'>> = [...(data?.content ?? []), ...(user?.shorts ? [{ id: 'shorts', name: tr('Shorts') }] : [])];
 
   const save = async (next: string[] | null) => {
     setBusy(true);

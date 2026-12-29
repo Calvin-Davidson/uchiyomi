@@ -176,6 +176,9 @@ test('every dialog in the app is on the stack, and so are the nav and both selec
   const NOT_DIALOGS: Record<string, string> = {
     'components/ContextMenu.tsx': 'the invisible click-catcher behind a context menu, which closes on any click',
     'app/reader/page.tsx': 'the reader itself, a page that fills the screen, and its loading fallback',
+    'app/shorts/page.tsx': 'Shorts, a page that fills the screen as the reader does: its loading fallback',
+    'components/ShortsFeed.tsx': 'the feed on that page',
+    'components/ShortsShelf.tsx': 'a shelf of covers on that page',
   };
   const overlays = (src: string) => [...src.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)]
     .map((m) => (m[1] ?? m[2]).split(/\s+/))
@@ -216,8 +219,12 @@ test('every dialog in the app is on the stack, and so are the nav and both selec
   assert.ok(imp.includes("useLayer('toolbar', true, { ref: footerRef });"), "the import page's sticky footer is not on the stack");
   assert.match(imp, /<div ref=\{footerRef\} className="sticky bottom-\[calc\(5\.5rem\+env\(safe-area-inset-bottom\)\)\] [^"]*lg:bottom-0 lg:pb-4"/,
     "the measured element is not the import page's footer, or on a laptop its 1rem off the edge is not measured with it");
+  // And a Short Group's form, whose Save stays in sight the same way.
+  const group = code(read('components/ShortGroupEditor.tsx'));
+  assert.ok(group.includes("useLayer('toolbar', true, { ref: foot });"), "the group form's sticky footer is not on the stack");
+  assert.match(group, /<div ref=\{foot\} className="sticky bottom-\[calc\(5\.5rem\+env\(safe-area-inset-bottom\)\)\] [^"]*lg:bottom-0 /, "the measured element is not the group form's footer");
   // Every sticky footer in the app is one of these: a new one must say so here.
   const stickies = walk(join(ROOT, 'app')).concat(walk(join(ROOT, 'components')))
     .filter((f) => /className="[^"]*\bsticky bottom-/.test(code(readFileSync(f, 'utf8')))).map((f) => f.slice(ROOT.length + 1));
-  assert.deepEqual(stickies, ['app/admin/import/page.tsx'], 'a sticky footer the notices do not know about');
+  assert.deepEqual(stickies, ['app/admin/import/page.tsx', 'components/ShortGroupEditor.tsx'], 'a sticky footer the notices do not know about');
 });

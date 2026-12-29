@@ -17,7 +17,7 @@ import { HeroCarousel } from '@/components/HeroCarousel';
 import { useTitleArtPolling } from '@/lib/useTitleArtPolling';
 import { useArtUnderChrome } from '@/lib/overArt';
 import { AdultToggle, useAdultFilterConfigured } from '@/components/AdultToggle';
-import { IcPlay, IcSparkle, IcRefresh, IcBell } from '@/components/icons';
+import { IcPlay, IcSparkle, IcRefresh, IcBell, IcSearch, IcShorts } from '@/components/icons';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { Avatar } from '@/components/Avatar';
 import { QuickSettingsSheet } from '@/components/ProfileMenu';
@@ -34,6 +34,7 @@ import { FavoritesManage } from '@/components/FavoritesSheet';
 import { OfflineHome } from '@/components/OfflineHome';
 import { useOfflineStatus } from '@/lib/useOfflineStatus';
 import { safeColor } from '@/lib/safeColor';
+import { useHostNavigationActive } from '@/lib/hostNavigation/chrome';
 
 type CollectionRow = ListRow;
 
@@ -108,6 +109,9 @@ export default function HomePage() {
 function OnlineHome() {
   const { user, status: authStatus } = useAuth();
   const [quickOpen, setQuickOpen] = useState(false);
+  // On a server with Shorts one more key up here: Search, whose tab Shorts took (components/BottomNav.tsx). Where the
+  // iPhone app draws the bar it is Shorts instead: that bar still has Search, and its list of places is the app's own.
+  const appBar = useHostNavigationActive();
   const qc = useQueryClient();
   // A second reason for the 18+ reveal to render: a genre or source on the admin's 18+ filter.
   const adultFilter = useAdultFilterConfigured();
@@ -296,6 +300,12 @@ function OnlineHome() {
       <header className="safe-top sticky top-0 z-30 flex items-center justify-between px-5 pb-3 lg:hidden">
         <Lockup className="text-2xl" markSize={36} />
         <div className="flex items-center gap-2">
+          {user?.shorts && (
+            <Link href={appBar ? '/shorts/' : '/search'} data-home-extra={appBar ? 'shorts' : 'search'} aria-label={appBar ? tr('Shorts') : tr('Search')}
+              className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 backdrop-blur">
+              {appBar ? <IcShorts width={19} height={19} /> : <IcSearch width={19} height={19} />}
+            </Link>
+          )}
           <Link href="/updates" className="relative grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 backdrop-blur">
             <IcBell width={19} height={19} />
             {/* Squared, as the desktop bar's: a round tag grows into a capsule at "9+". */}

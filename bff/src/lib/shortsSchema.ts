@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS short_group_sources (
   PRIMARY KEY (group_id, source_id)
 );
 CREATE INDEX IF NOT EXISTS short_group_sources_source ON short_group_sources (source_id);
+--   opened       titles opened there while this group was short of some and might have wanted them, and
+--   fitted       how many of those it could take: what its filters find on that source. From nought when they change.
+ALTER TABLE short_group_sources ADD COLUMN IF NOT EXISTS opened int NOT NULL DEFAULT 0;
+ALTER TABLE short_group_sources ADD COLUMN IF NOT EXISTS fitted int NOT NULL DEFAULT 0;
+
+-- The cover somebody gave a group; one without shows the covers of its newest shorts. In a row and not in a file, so it
+-- goes with its group, whatever takes that away, and into every backup.
+CREATE TABLE IF NOT EXISTS short_group_covers (
+  group_id   uuid PRIMARY KEY REFERENCES short_groups(id) ON DELETE CASCADE,
+  webp       bytea NOT NULL,
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
 
 -- One row per title on a source, however many groups hold it: the catalogue, which can reach hundreds of thousands.
 --   state           found      listed, never looked at
@@ -126,6 +138,8 @@ CREATE TABLE IF NOT EXISTS short_group_items (
   PRIMARY KEY (group_id, short_id)
 );
 CREATE INDEX IF NOT EXISTS short_group_items_short ON short_group_items (short_id) WHERE released_at IS NULL;
+--   failed       it was given up on, and why. Let go of then, and forgotten when somebody refreshes the group.
+ALTER TABLE short_group_items ADD COLUMN IF NOT EXISTS failed text;
 
 -- A favourited group.
 CREATE TABLE IF NOT EXISTS short_follows (
@@ -137,7 +151,7 @@ CREATE TABLE IF NOT EXISTS short_follows (
 
 -- One person and one short. The only record of who read what in Shorts: nothing goes to read_progress, reading_events
 -- or the trackers, so a short whose files are cleaned up keeps its history and takes nobody's reading with it.
---   first_at     when it was first really looked at, not preloaded or swiped past. NULL: only marked.
+--   first_at     when it was first really looked at, not preloaded or swiped past. NULL: only marked, or passed by.
 --   history_at   NULL: not in their history (they removed it, or read it in Incognito)
 --   page         counted over the whole short, all its chapters in order
 CREATE TABLE IF NOT EXISTS short_views (
@@ -157,6 +171,28 @@ CREATE TABLE IF NOT EXISTS short_views (
   PRIMARY KEY (user_id, short_id)
 );
 CREATE INDEX IF NOT EXISTS short_views_short ON short_views (short_id, user_id);
+--   shown        pages that were on screen long enough to be read, added up over visits. With max_page and time_ms it
+--                decides whether a short was read (lib/shorts/views.ts).
+--   passed_at    they last swiped past it, which is no view: it only stays out of their feeds for a few days.
+ALTER TABLE short_views ADD COLUMN IF NOT EXISTS shown     int NOT NULL DEFAULT 0;
+ALTER TABLE short_views ADD COLUMN IF NOT EXISTS passed_at timestamptz;
+CREATE INDEX IF NOT EXISTS short_views_history   ON short_views (user_id, last_at DESC, short_id DESC) WHERE history_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS short_views_favorites ON short_views (user_id, favorited_at DESC, short_id DESC) WHERE favorited_at IS NOT NULL;
+
+-- A feed somebody is reading: the shorts it has dealt them, in order (lib/shorts/feed.ts). What lands meanwhile only
+-- joins what is dealt next, so nothing moves under a thumb and going back finds what was there. Gone two days after its
+-- last use. Favourites, history and what somebody hid need none: they are in the order of their own dates.
+CREATE TABLE IF NOT EXISTS short_feeds (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('forYou', 'following', 'discover', 'group')),
+  group_id   uuid REFERENCES short_groups(id) ON DELETE CASCADE,
+  items      uuid[] NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  used_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 'group') = (group_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS short_feeds_used ON short_feeds (used_at);
 
 -- How far each listing of a source has been read, so a restart goes on where it was (lib/shorts/discover.ts).
 --   next_page   the next page further in. head_at: when page one was last read for what is new.

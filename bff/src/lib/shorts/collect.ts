@@ -130,14 +130,18 @@ export async function collectNext(src: SourceAdapter): Promise<Collected> {
     // Never kept with holes in it: the sweep that fills in missing pages later is the library's, and does not come here.
     short.partial?.drop?.();
     if (short.blockStatus) { await letGo(); throw new SourceRefused((e as Error).message); }
-    if (await chargeTitle(t.id, e) === 'failed') await giveUp(t.id, folderFor(src, t));
+    if (await chargeTitle(t.id, e) === 'failed') await giveUp(t.id, folderFor(src, t), e);
     return 'failed';
   }
 }
 
-/** A title given up on leaves the groups that waited for it, and whatever part of it had arrived goes. */
-async function giveUp(id: string, folder: string): Promise<void> {
-  await q('DELETE FROM short_group_items WHERE short_id = $1 AND released_at IS NULL', [id]);
+/**
+ * A title given up on leaves the groups that waited for it. They keep it with the reason, for whoever looks why nothing
+ * came of it (activity.ts), until they are refreshed. Whatever part of it had arrived goes.
+ */
+async function giveUp(id: string, folder: string, why: unknown): Promise<void> {
+  await q('UPDATE short_group_items SET released_at = now(), failed = $2 WHERE short_id = $1 AND released_at IS NULL',
+    [id, String((why as Error)?.message || why).slice(0, 300)]);
   await discard(folder);
 }
 
@@ -154,7 +158,7 @@ async function discard(folder: string): Promise<void> {
 }
 
 /** Tall pages, by the reader's own measure (web/lib/readerAuto.ts): these scroll inside a short rather than turn. */
-function isStrip(dims: ReadonlyArray<{ width: number | null; height: number | null }>): boolean {
+export function isStrip(dims: ReadonlyArray<{ width: number | null; height: number | null }>): boolean {
   if (dims.length <= 3) return longStrip(dims);
   const ratios = dims.flatMap((d) => (d.width && d.height ? [d.height / d.width] : [])).sort((a, b) => a - b);
   return ratios.length > 0 && ratios[ratios.length >> 1] >= 2;
@@ -180,7 +184,7 @@ export async function indexLanded(): Promise<Array<{ source: string; ok: boolean
       done.push({ source: l.t.source_id, ok: false });
       // A file nothing can read would be found on disk and kept by every later try: it goes, and the next one is new.
       const now = await chargeTitle(l.t.id, e);
-      await (now === 'failed' ? giveUp(l.t.id, l.folder) : discard(l.folder)).catch(() => {});
+      await (now === 'failed' ? giveUp(l.t.id, l.folder, e) : discard(l.folder)).catch(() => {});
     }
   }
   return done;

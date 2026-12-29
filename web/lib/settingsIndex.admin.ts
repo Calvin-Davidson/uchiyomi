@@ -7,7 +7,7 @@ import type { SettingsIndex } from './settingsIndex';
 /** The categories' names and the groups' titles, declared for the translation extractor (lib/i18n.ts `keys`). */
 export const ADMIN_SETTINGS_WORDS = keys(
   'Overview', 'Health', 'Libraries', 'Sources', 'Art', 'Members', 'Sessions', 'Activity', 'Library', 'People', 'Settings',
-  'Server', 'Series & chapters', 'Downloads', 'Maintenance', 'Notifications',
+  'Server', 'Series & chapters', 'Downloads', 'Shorts', 'Maintenance', 'Notifications',
   'Updates and privacy', 'Shown to members', 'From the internet', 'Getting chapters', 'Disk space', 'Backups', 'Repair', 'Extensions',
 );
 
@@ -39,6 +39,8 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     { id: 'server', label: 'Server', group: 'Settings', settings: true, keywords: ['server settings', 'configuration', 'config'] },
     { id: 'series', label: 'Series & chapters', group: 'Settings', settings: true },
     { id: 'downloads', label: 'Downloads', group: 'Settings', settings: true },
+    { id: 'shorts', label: 'Shorts', group: 'Settings', settings: true, when: ['shorts'],
+      keywords: ['short groups', 'one-shots', 'oneshots', 'collect', 'feed'] },
     { id: 'maintenance', label: 'Maintenance', group: 'Settings', settings: true,
       keywords: ['tasks', 'jobs', 'run now', 'scheduled', 'backup', 'repair', 'scan'] },
     { id: 'notifications', label: 'Notifications', group: 'Settings', settings: true },
@@ -106,6 +108,13 @@ export const ADMIN_SETTINGS: SettingsIndex = {
       keywords: ['more sources', 'followed sources', 'sources per series', 'multiple sources', 'follow limit', 'MAX_FOLLOWED_SOURCES'],
       help: 'How many sources besides its main one a series may follow, whether you add them or Uchiyomi finds them. 3 by default. The first 3 are asked at every library update; the others are backups, asked once a day while the series has nothing missing.' },
     { id: 'smart-checks', cat: 'downloads', more: 'downloads-more', label: 'Smart update checks', keywords: ['quiet series', 'check less often', 'release radar', 'sweep'] },
+    // ---- Shorts (components/ShortsSettings.tsx) ----
+    { id: 'shorts-collect', cat: 'shorts', label: 'Collect shorts', when: ['shorts'], keywords: ['pause', 'stop', 'one-shots'] },
+    { id: 'shorts-space', cat: 'shorts', label: 'Space for Shorts (GB)', when: ['shorts'], keywords: ['disk', 'storage', 'limit'] },
+    { id: 'shorts-per-day', cat: 'shorts', label: 'Titles a day', when: ['shorts'], keywords: ['daily', 'limit', 'downloads'] },
+    { id: 'shorts-member-groups', cat: 'shorts', label: 'Groups for each member', when: ['shorts'], keywords: ['short groups', 'permission'] },
+    { id: 'shorts-member-space', cat: 'shorts', label: 'Space for each member (GB)', when: ['shorts'], keywords: ['quota', 'storage'] },
+    { id: 'shorts-remove', cat: 'shorts', label: 'Remove all shorts', when: ['shorts'], keywords: ['delete', 'downgrade', 'free space'] },
     { id: 'chapter-zeros', cat: 'downloads', more: 'downloads-more', label: 'Leading zeros in chapter file names', keywords: ['file name', 'rename', 'padding', 'sort order', 'e-reader'] },
 
     // ---- Maintenance ----

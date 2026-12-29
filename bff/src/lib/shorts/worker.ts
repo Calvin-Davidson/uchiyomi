@@ -9,7 +9,7 @@
 // Everything it knows is in the database, claimed row by row with a lease, so a restart loses nothing and a second
 // process takes other titles. What is in memory here is only who is being asked right now and what to tell a person.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { one } from '../db';
+import { one, q } from '../db';
 import { gateDepth } from '../gate';
 import { rateKeyOf, refusedLately } from '../pace';
 import { runtime } from '../runtime';
@@ -21,7 +21,7 @@ import { collectNext, forgetLanded, indexLanded, scanDue } from './collect';
 import { canList, countNext, markRead, mayCount, readListing } from './discover';
 import { adultSources } from './match';
 import { dropUnwanted, owed, pickFor, shortBy, stocks, type Stock } from './pick';
-import { diskUse, makeRoom, makeRoomOnDisk, releaseByAge, removeAllStep, settleLinks, sweepFiles } from './storage';
+import { diskUse, makeRoom, makeRoomOnDisk, releaseByAge, removeAllStep, restoreFavorites, settleLinks, sweepFiles } from './storage';
 import { GB, shortsSettings, type ShortsSettings } from './store';
 
 export type ShortsLog = { info(m: string): void; warn(m: string): void; error(e: unknown): void };
@@ -118,6 +118,8 @@ async function look(): Promise<void> {
     await settleLinks();
     await releaseByAge();
     if (await sweepFiles(SWEEP, log) === SWEEP) tidySoon(); // more where those came from
+    await restoreFavorites();
+    await q(`DELETE FROM short_feeds WHERE used_at < now() - interval '2 days'`);
   }
   wait = standAside(set);
   if (wait) { index(false, 0); return; }
@@ -126,7 +128,9 @@ async function look(): Promise<void> {
   const groups = await stocks();
   await markRead(groups.map((g) => g.id));
   const adult = adultSources();
-  const sources = [...new Set(groups.flatMap((g) => g.sources))];
+  // A favourite can be waiting on a source no group reads any more.
+  const waiting = await q<{ source_id: string }>(`SELECT DISTINCT source_id FROM shorts WHERE state = 'queued'`);
+  const sources = [...new Set([...groups.flatMap((g) => g.sources), ...waiting.map((w) => w.source_id)])];
   const standing = await standingsOf(sources);
   // One that asked for room within the hour is not asked for a group's share either, or the group would wait for it.
   const up = sources.filter((id) => standing.get(id) === 'usable' && (restUntil.get(id) ?? 0) <= Date.now() && !refusedLately(id) && canList(getSource(id)!));
@@ -245,6 +249,7 @@ async function step(src: SourceAdapter, groups: Stock[], hungry: Stock[], adult:
   // One that came in is judged when it can be read (index).
   if (got === 'failed') tried(src.id, 'fetch', false);
   if (got !== 'none') return true;
+  if (!groups.length) return false;
 
   const ids = hungry.map((g) => g.id);
   const may = ids.length ? await mayCount(src.id, ids, adult) : { ok: false, barren: false };
@@ -289,6 +294,12 @@ export function kickShorts(): void {
   if (!started || runtime.stopping) return;
   if (looking) { again = true; return; }
   atRoot(() => arm(Math.max(250, firstLookAt - Date.now())));
+}
+
+/** An admin's switch, said at once: the look that acts on it comes a moment later, and a page asking meanwhile is told this. */
+export function shortsSwitched(set: Pick<ShortsSettings, 'paused' | 'removing'>): void {
+  wait = set.removing ? 'removing' : set.paused ? 'paused' : wait === 'paused' || wait === 'removing' ? 'starting' : wait;
+  kickShorts();
 }
 
 /** Look again soon, and see what can go first: a group was cleared or deleted. */

@@ -82,7 +82,7 @@ import { writePreflight } from '../lib/fsGuard';
 // Admin stats report on the whole library by definition; this route is already behind requireAdmin.
 import { NO_LIBRARIES, SHARED_CTX, SHORTS_LIBRARY, visibleToAll, sanitiseAdultList, sanitiseSourceIds, sanitiseLibraryIds, sanitiseGenreScopes, MAX_SCOPED_GENRES, MAX_SCOPE_LIBRARIES, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
 import { cleanSourceOrder, invalidateSourcePrefs } from '../lib/sourcePrefs';
-import { keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
+import { grantableSql, keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
 import { FOLLOW_LIMIT_MAX, followerLimit, forgetFollowerLimit } from '../lib/followLimit';
 import { borrowNamesFor, clearBorrowedNames } from '../lib/borrowNames';
 import { clearAutoDetails, fillDetailsFromComicVine, fillDetailsFromSources, fillDetailsOn } from '../lib/autoDetails';
@@ -6069,7 +6069,7 @@ export default async function adminRoutes(app: FastifyInstance) {
         if (want === null) return;
         for (const lid of want) {
           await qq(
-            `INSERT INTO user_libraries (user_id, library_id) SELECT $1, id FROM libraries WHERE id = $2
+            `INSERT INTO user_libraries (user_id, library_id) SELECT $1::uuid, $2::text WHERE ${grantableSql('$2::text')}
              ON CONFLICT DO NOTHING`,
             [id, lid],
           );

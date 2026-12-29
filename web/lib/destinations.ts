@@ -52,6 +52,8 @@ export interface Destination {
   admin?: boolean;
   /** Not on Uchiyomi Desktop, which has no such page or setting. */
   desktopHidden?: boolean;
+  /** Only on a server that has Shorts. */
+  shorts?: boolean;
 }
 
 const ADMIN = ['Admin'] as const;
@@ -127,6 +129,7 @@ export function consoleDestinations(index: SettingsIndex): Destination[] {
     key: `${index.page}-cat-${c.id}`, label: c.label, where: c.group ? [top, c.group] : [top],
     href: c.id === first ? path : `${path}?tab=${c.id}`,
     admin: admin || undefined, desktopHidden: web(c.when) || undefined, nativeControls: c.when?.includes('native-app-controls') || undefined,
+    shorts: c.when?.includes('shorts') || undefined,
     // A section's name before v0.86.0 finds the page it became.
     keywords: [...(c.keywords ?? []), ...aliasesOf(c.label)],
   }));
@@ -138,6 +141,7 @@ export function consoleDestinations(index: SettingsIndex): Destination[] {
       href: `${path}?tab=${cat.id}&section=${e.id}`,
       admin: admin || undefined, desktopHidden: web(e.when) || web(cat.when) || undefined,
       nativeControls: e.when?.includes('native-app-controls') || cat.when?.includes('native-app-controls') || undefined,
+      shorts: e.when?.includes('shorts') || cat.when?.includes('shorts') || undefined,
       keywords: [...(e.keywords ?? []), ...aliasesOf(e.label)],
     });
   }
@@ -157,12 +161,12 @@ export const DESTINATIONS: readonly Destination[] = [...CONSOLES.filter(isPage),
  * A match inside a word ("ate" in "Updates") counts from three characters, where two are noise ("pd" found Updates
  * and OPDS) -- except in Chinese and Japanese, written without spaces, where there is no word start to look for.
  */
-export function findDestinations(query: string, viewer: { admin: boolean; desktop: boolean; nativeControls?: boolean; limit?: number; label?: (k: string) => string }): Destination[] {
+export function findDestinations(query: string, viewer: { admin: boolean; desktop: boolean; nativeControls?: boolean; shorts?: boolean; limit?: number; label?: (k: string) => string }): Destination[] {
   if (fold(query.trim()).length < 2) return [];
   const label = viewer.label ?? ((k: string) => tr(k));
   const rank = (d: Destination): number => rankMatch(query, [label(d.label), d.label], d.keywords ?? []);
   return DESTINATIONS
-    .filter((d) => (!d.admin || viewer.admin) && !(d.desktopHidden && viewer.desktop)
+    .filter((d) => (!d.admin || viewer.admin) && !(d.desktopHidden && viewer.desktop) && (!d.shorts || !!viewer.shorts)
       && (!d.nativeControls || (viewer.nativeControls ?? hasNativeAppActions())))
     .map((d, i) => ({ d, i, r: rank(d) }))
     .filter((x) => x.r >= 0)

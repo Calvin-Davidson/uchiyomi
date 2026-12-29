@@ -9,17 +9,23 @@ import { t as tr } from '@/lib/i18n';
 import { IcX } from './icons';
 import { suggestGenres, withGenre } from '@/lib/genreTags';
 
-export function GenreTagInput({ genres, onChange, id }: { genres: string[]; onChange: (next: string[]) => void; id?: string }) {
+export function GenreTagInput({ genres, onChange, id, known: given, placeholder }: {
+  genres: string[]; onChange: (next: string[]) => void; id?: string;
+  /** Offer these instead of the library's genres: a Short Group's tags are its sources', not the shelf's. */
+  known?: readonly string[];
+  placeholder?: string;
+}) {
   const auto = useId();
   const fid = id ?? auto;
   const listId = `${fid}-list`;
   const [draft, setDraft] = useState('');
   const [active, setActive] = useState(-1);
   const [open, setOpen] = useState(false);
-  const known = useQuery({
-    queryKey: ['genre-names'], staleTime: 10 * 60_000,
+  const library = useQuery({
+    queryKey: ['genre-names'], staleTime: 10 * 60_000, enabled: !given,
     queryFn: () => api<{ content: string[] }>('/api/genres').then((r) => (Array.isArray(r.content) ? r.content : [])),
   });
+  const known = { data: given ?? library.data };
   const suggestions = useMemo(() => suggestGenres(draft, known.data ?? [], genres), [draft, known.data, genres]);
 
   const add = (raw: string) => {
@@ -40,7 +46,7 @@ export function GenreTagInput({ genres, onChange, id }: { genres: string[]; onCh
             </button>
           </span>
         ))}
-        <input id={fid} value={draft} dir="auto" maxLength={60} placeholder={tr('Add a genre…')}
+        <input id={fid} value={draft} dir="auto" maxLength={60} placeholder={placeholder ?? tr('Add a genre…')}
           role="combobox" aria-expanded={open && suggestions.length > 0} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           className="min-w-[8rem] flex-1 bg-transparent px-1.5 py-1 text-sm text-fog-50 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 placeholder:text-fog-500"

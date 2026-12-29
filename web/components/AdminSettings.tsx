@@ -25,7 +25,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BlockedChaptersAsk } from '@/components/BlockedChapters';
 import { Switch } from '@/components/Switch';
 import { OnBody } from '@/components/ui';
-import { IcBell, IcDownload, IcFilter, IcRefresh, IcSettings, IcSparkle } from '@/components/icons';
+import { IcBell, IcDownload, IcFilter, IcRefresh, IcSettings, IcShorts, IcSparkle } from '@/components/icons';
 import {
   Disclosure, EditorSheet, MoreOptions, NumberRow, Row, RowBlock, RowGroup, SaveState, Segmented, SelectRow, SummaryRow,
   SwitchRow, TextRow, useAutosave, useEditor,
@@ -42,6 +42,7 @@ import { NetworkSettings } from '@/components/NetworkSettings';
 import { SlowArchiveRow } from '@/components/ArchiveSettings';
 import { PolitenessRow } from '@/components/PolitenessSettings';
 import { TranslateRow } from '@/components/TranslateSettings';
+import { ShortsSettings } from '@/components/ShortsSettings';
 import { isDesktop } from '@/lib/desktop';
 import { ssoOnly, useAuthConfig } from '@/lib/authConfig';
 import { adultShown } from '@/lib/adult';
@@ -101,6 +102,7 @@ export function useAdminSettingsViews(extra: Partial<Record<string, ReactNode>> 
     server: tr('Its name, who may join, updates, and translation.'),
     series: tr('What members see, and what is looked up online.'),
     downloads: tr('How new chapters arrive, and the space they take.'),
+    shorts: tr('How much Shorts may collect, and what members may do.'),
     maintenance: tr('Backups and repairs, every night.'),
     notifications: tr('New chapters and problems, sent to your phone, Home Assistant or Discord.'),
   };
@@ -111,6 +113,9 @@ export function useAdminSettingsViews(extra: Partial<Record<string, ReactNode>> 
       pane: ready(data && <SeriesSection data={data} save={save} />, 'series') },
     downloads: { icon: <IcDownload width={18} height={18} />, tint: 'bg-sky-500/15 text-sky-300', summary: phrase(about.downloads), description: about.downloads,
       pane: ready(data && <SchedulesSection data={data} save={save} />, 'downloads') },
+    // Only on a server with SHORTS=on (its `shorts` condition). It reads and saves at an endpoint of its own.
+    shorts: { icon: <IcShorts width={18} height={18} />, tint: 'bg-fuchsia-500/15 text-fuchsia-300', summary: phrase(about.shorts), description: about.shorts,
+      pane: <ShortsSettings /> },
     maintenance: { icon: <IcRefresh width={18} height={18} />, tint: 'bg-amber-500/15 text-amber-300', summary: phrase(about.maintenance), description: about.maintenance,
       pane: ready(data && <MaintenanceSection data={data} save={save} />, 'maintenance') },
     // v0.105.0 (#411): the title artwork switches on top, and below them the page's own covers and banners (`extra.art`).

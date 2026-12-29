@@ -31,6 +31,8 @@ interface User {
   settings: Record<string, any>;
   /** v0.90.0: whether this server has chapter comments at all (bff lib/comments.ts talkOn), for Comments and reactions. */
   talk?: boolean;
+  /** Whether this server has Shorts, and this account may use it (bff routes/auth.ts). Decides what is shown, no more. */
+  shorts?: boolean;
 }
 /**
  * ⚠️ `offline` is a distinct state, not `authed` with a flag beside it.

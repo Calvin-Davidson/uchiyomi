@@ -19,7 +19,7 @@
 // sets up.
 import { z } from 'zod';
 import { q } from './db';
-import { NO_LIBRARIES } from './visibility';
+import { NO_LIBRARIES, SHORTS_LIBRARY } from './visibility';
 
 /** A query as `tx` hands one to its callback; `q` is one too. */
 export type Query = <R = any>(text: string, params?: any[]) => Promise<R[]>;
@@ -54,6 +54,12 @@ export interface MemberDefaults {
 }
 
 /**
+ * SQL: `id` names a library that can be granted: one there is, or Shorts' own. That one's row goes with Remove all shorts
+ * and comes back once collecting goes on (lib/shorts/store.ts), and who may use Shorts is not to change in between.
+ */
+export const grantableSql = (id: string): string => `(${id} = '${SHORTS_LIBRARY}' OR EXISTS (SELECT 1 FROM libraries l WHERE l.id = ${id}))`;
+
+/**
  * Stop a member's grant list from collapsing into "everything".
  *
  * Removing their last row leaves zero rows, and zero rows means EVERY library. So every path that can take
@@ -75,7 +81,7 @@ export async function keepRestricted(qq: Query, userId: string): Promise<void> {
 export async function memberDefaults(qq: Query = q): Promise<MemberDefaults> {
   const [row] = await qq<{ libraries: string[] | null; max_age_rating: number | null; perms: { canDownload?: boolean } | null }>(
     `SELECT CASE WHEN s.new_member_libraries IS NULL THEN NULL
-                 ELSE ARRAY(SELECT x FROM unnest(s.new_member_libraries) AS x WHERE EXISTS (SELECT 1 FROM libraries l WHERE l.id = x))
+                 ELSE ARRAY(SELECT x FROM unnest(s.new_member_libraries) AS x WHERE ${grantableSql('x')})
             END AS libraries,
             s.new_member_max_age_rating AS max_age_rating, s.new_member_perms AS perms
        FROM server_settings s WHERE s.id = 1`,
@@ -96,7 +102,7 @@ export async function saveMemberDefaults(b: z.infer<typeof memberDefaultsShape>,
     await qq(
       `UPDATE server_settings
           SET new_member_libraries = CASE WHEN $1::text[] IS NULL THEN NULL
-                                          ELSE ARRAY(SELECT x FROM unnest($1::text[]) AS x WHERE EXISTS (SELECT 1 FROM libraries l WHERE l.id = x)) END,
+                                          ELSE ARRAY(SELECT x FROM unnest($1::text[]) AS x WHERE ${grantableSql('x')}) END,
               updated_at = now()
         WHERE id = 1`,
       [b.libraries === null ? null : [...new Set(b.libraries)]],
@@ -128,7 +134,7 @@ export async function applyMemberDefaults(qq: Query, userId: string): Promise<vo
   if (d.libraries !== null) {
     await qq(
       `INSERT INTO user_libraries (user_id, library_id)
-       SELECT $1, l.id FROM libraries l WHERE l.id = ANY($2::text[]) ON CONFLICT DO NOTHING`,
+       SELECT $1, x FROM unnest($2::text[]) AS x WHERE ${grantableSql('x')} ON CONFLICT DO NOTHING`,
       [userId, d.libraries],
     );
     // An empty choice -- or one whose every library has gone -- is none, which rows cannot say by being absent.

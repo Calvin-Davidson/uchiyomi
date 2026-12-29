@@ -10,6 +10,7 @@ import { DL_ROOT } from '../library';
 import { deleteSeries, deleteSeriesFiles, forgetSeries } from '../libraryAdmin';
 import { SHORTS_LIBRARY, visibleToAll } from '../visibility';
 import { metSql } from './match';
+import { mayCollectSql } from './pick';
 import { saveShortsSettings, SHORTS_FOLDER } from './store';
 
 type Log = { info(m: string): void; warn(m: string): void };
@@ -44,7 +45,7 @@ export async function releaseByAge(): Promise<number> {
         AND (i.added_at < now() - make_interval(days => g.keep_days)
           OR EXISTS (SELECT 1 FROM short_views v WHERE v.short_id = i.short_id AND ${metSql('v')} AND ${readerOf('g', 'v')}
                      HAVING count(*) > 0 AND bool_and(${doneSql('v')})
-                        AND max(COALESCE(v.last_at, v.hidden_at, v.disliked_at)) < now() - make_interval(days => g.drop_read_days)))
+                        AND max(COALESCE(v.last_at, v.completed_at, v.hidden_at, v.disliked_at)) < now() - make_interval(days => g.drop_read_days)))
       RETURNING 1`);
   return rows.length;
 }
@@ -60,7 +61,7 @@ export async function makeRoom(groups: readonly string[], n: number): Promise<nu
     `UPDATE short_group_items x SET released_at = now()
        FROM (SELECT i.group_id, i.short_id
                FROM short_group_items i JOIN short_groups g ON g.id = i.group_id JOIN shorts s ON s.id = i.short_id AND s.state = 'ready'
-              CROSS JOIN LATERAL (SELECT count(*) AS readers, bool_and(${doneSql('v')}) AS done, max(v.last_at) AS last
+              CROSS JOIN LATERAL (SELECT count(*) AS readers, bool_and(${doneSql('v')}) AS done, max(GREATEST(v.last_at, v.passed_at)) AS last
                                     FROM short_views v WHERE v.short_id = i.short_id AND ${metSql('v')} AND ${readerOf('g', 'v')}) r
               WHERE i.group_id = ANY($1::uuid[]) AND i.released_at IS NULL AND NOT i.kept AND r.readers > 0
               ORDER BY r.done DESC, r.readers DESC, r.last NULLS FIRST LIMIT $2) y
@@ -73,7 +74,7 @@ export async function makeRoomOnDisk(n: number): Promise<number> {
   const rows = await q<{ id: string }>(
     `WITH old AS (
        SELECT s.id FROM shorts s
-        CROSS JOIN LATERAL (SELECT count(*) AS readers, bool_and(${doneSql('v')}) AS done, max(v.last_at) AS last, bool_or(v.favorited_at IS NOT NULL) AS loved
+        CROSS JOIN LATERAL (SELECT count(*) AS readers, bool_and(${doneSql('v')}) AS done, max(GREATEST(v.last_at, v.passed_at)) AS last, bool_or(v.favorited_at IS NOT NULL) AS loved
                               FROM short_views v WHERE v.short_id = s.id AND (${metSql('v')} OR v.favorited_at IS NOT NULL)) r
         WHERE s.state = 'ready' AND NOT s.linked AND r.readers > 0 AND NOT r.loved
           AND NOT EXISTS (SELECT 1 FROM short_group_items k WHERE k.short_id = s.id AND k.kept AND k.released_at IS NULL)
@@ -124,6 +125,20 @@ export async function settleLinks(): Promise<void> {
       WHERE x.ready_at IS NOT NULL AND x.state = 'ready' AND (x.series_id IS NULL OR (x.linked AND NOT EXISTS (
         SELECT 1 FROM lib_series s JOIN lib_books b ON b.series_id = s.id AND b.pruned_at IS NULL
          WHERE s.id = x.series_id AND ${visibleToAll('s')})))`);
+}
+
+/**
+ * A favourite is kept until somebody takes the heart off, so one whose files are not here is asked for again: they went
+ * with everything else (Remove all shorts), or it was let go of before anybody loved it (views.ts markShort). For
+ * somebody who may still make this server download.
+ */
+export async function restoreFavorites(): Promise<number> {
+  const rows = await q(
+    `UPDATE shorts s SET state = 'queued', attempts = 0, retry_at = NULL, error = NULL
+      WHERE s.state = 'cleaned' AND s.series_id IS NULL AND s.pages_exact AND s.id IN (
+        SELECT v.short_id FROM short_views v JOIN users u ON u.id = v.user_id WHERE v.favorited_at IS NOT NULL AND ${mayCollectSql('u')})
+      RETURNING 1`);
+  return rows.length;
 }
 
 /**

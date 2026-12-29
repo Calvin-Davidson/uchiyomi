@@ -1939,17 +1939,57 @@ Admin → Import (From your tracker) to take the tracker's current number, or as
 
 ### Shorts
 ```
+GET    /api/shorts/feed                  GET    /api/shorts/:id
+PUT    /api/shorts/:id/view              PUT    /api/shorts/:id/mark
+DELETE /api/shorts/history               DELETE /api/shorts/history/:id
+POST   /api/shorts/reset
+GET    /img/shorts/:id/page/:n           GET    /img/shorts/:id/cover
 GET    /api/shorts/groups                POST   /api/shorts/groups
 GET    /api/shorts/groups/:id            PATCH  /api/shorts/groups/:id
 DELETE /api/shorts/groups/:id            POST   /api/shorts/groups/:id/duplicate
 POST   /api/shorts/groups/:id/refresh    POST   /api/shorts/groups/:id/clear
-PUT    /api/shorts/groups/:id/follow
+PUT    /api/shorts/groups/:id/follow     PUT    /api/shorts/groups/:id/cover
+GET    /api/shorts/groups/:id/activity   GET    /img/shorts/groups/:id/cover
+PUT    /api/shorts/groups/:id/titles/:short
+DELETE /api/shorts/groups/:id/titles/:short
+GET    /api/shorts/options               POST   /api/shorts/groups/preview
+POST   /api/shorts/groups/preview/length
 GET    /api/admin/shorts                 PATCH  /api/admin/shorts
 DELETE /api/admin/shorts
 ```
 
 Only while the server runs with `SHORTS=on` ([CONFIGURATION.md](CONFIGURATION.md#shorts)); without it every one of these is
-a **404**. An account limited to certain libraries needs the `shorts` one among them, or gets a **403**.
+a **404**. An account limited to certain libraries needs the `shorts` one among them, or gets a **403**. `shorts` on
+`GET /auth/me` says whether an account has it.
+
+**Reading.** `GET /api/shorts/feed?feed=` is a page of shorts and a `next` cursor for the one after:
+
+- `forYou` (the default), `following`, `discover` and `group` (with `&group=<id>`) are chosen for the account a batch at a
+  time and written down, so the order holds while new shorts come in. What it has not met comes first; once that has run
+  out, what it met longest ago.
+- `favorites`, `history` and `hidden` are its own lists, latest first. What cannot be opened any more stays in them with
+  `here: false`, and why is not said.
+- `limit` is 8, at most 20. A page can hold fewer, or none, and still have a `next`. 18+ shorts take `adult=1`; without it
+  the first page says `adultHidden` when some were left out.
+
+A short reads `{id, title, author, summary, tags, lang, source, url, publishedAt, adult, here, chapters, pages, strip, rtl, v,
+group, seriesId, mine}`. `pages` is every page's `[width, height]` over all its chapters, and `mine` what this account did with
+it: `{page, completed, favorite, hidden, disliked, seenAt}`. Its pictures are `/img/shorts/:id/page/:n?v=<v>&fit=<width>` and
+`/img/shorts/:id/cover`, with the image cookie.
+
+- `view` reports what was on the screen since the last report: `{page, top, shown, ms, more?}`. The server decides what it
+  amounts to. Under three seconds with one page seen is a glance, which keeps the short away for three days and is no
+  opinion. **Read** takes the last page (`top`), six in ten of its pages `shown`, and a second a page (four for tall ones,
+  three at least, a minute at most). It answers `mine`.
+- `mark` takes any of `favorite`, `hidden`, `disliked` and `read`, true or false, and answers `mine`. A favourite stays
+  readable whatever becomes of its group. Put on a short from the history whose files are gone, it has them fetched again.
+- `DELETE /api/shorts/history`, or one entry of it, forgets what was read. It does not come up as new again. `reset` starts
+  the recommendations over and touches nothing else.
+
+Nothing here reaches reading statistics, streaks, the household's boards or a tracker, and in Incognito only the place is
+kept. A short is open to whoever has it in a public group, in one of their own, or among their favourites, within their age
+limit; it is asked again for every page and every picture, and every no is the same **404**. Pictures of a short that no
+public group holds are sent `no-store`, as those of a private library are.
 
 A **Short Group** says what the server collects by itself: which sources, and which of their titles. Making one takes a
 name and a source; everything else has a default.
@@ -1977,12 +2017,17 @@ word: `collecting`, `stocked`, `dry` (none of its sources has anything for it no
 `group_full`, `member_full`, `off`, `asleep` (not opened for two weeks), `not_allowed` (its owner may not download), or
 why nobody's group is collecting: `starting`, `paused`, `removing`, `sweep`, `repair`, `check`, `disk`, `full`, `daily`.
 `status.sources` says how each source is doing: its standing, when it was last read for this group (`readAt`, null after a
-refresh until it is), and while the group collects, the last error reading its listings and `idle`: it is read to its end
-(`dry`), hardly has a title that fits (`barren`), or its last titles could not be had and it rests for an hour
-(`failing`).
+refresh until it is), how many shorts the group has from it (`held`), how many titles were opened there for this group since
+its filters last changed (`opened`) and how many of those fit (`fitted`), and while the group collects, the last error
+reading its listings and `idle`: it is read to its end (`dry`), hardly has a title that fits (`barren`), or its last titles
+could not be had and it rests for an hour (`failing`).
+
+`cover` is the `v` of `/img/shorts/groups/:id/cover?v=` when the group was given a cover, else null; `art` is up to four of its
+newest shorts, `{id, v}`, whose own covers stand for it then.
 
 A private group is a **404** to everybody but its owner, admins included. Refusals carry a code and a sentence, as
-elsewhere: `source_unavailable`, `pages_range`, `buffer_range`, `publish_off`, `downloads_off`, `too_many_groups`.
+elsewhere: `source_unavailable`, `adult_source`, `pages_range`, `buffer_range`, `publish_off`, `downloads_off`,
+`age_limit`, `too_many_groups`, `bad_image`.
 
 - `duplicate` copies the settings of any group you can see into a private one of yours. `{name}` is optional.
 - `refresh` reads its sources' listings from the top and tries again what was given up on. A source read within the last
@@ -1990,6 +2035,29 @@ elsewhere: `source_unavailable`, `pages_range`, `buffer_range`, `publish_off`, `
 - `clear` lets go of everything the group holds but what was marked to stay. Files go once no other group holds them and
   nobody has them as a favourite; deleting a group works the same way.
 - `follow` takes `{on}`.
+- `cover` takes a picture as `{dataUrl}`, one of the group's shorts as `{short}`, or `{reset: true}`, and answers the group.
+
+**Before making one.** `GET /api/shorts/options` says what a group can be made of: `sources`, each `{id, name, lang, adult,
+alone, standing}` (`lang` is null for one with several, `alone` true for one that can list its one-shots by themselves), and
+whether this account may make another (`make: {ok, why, have, max}`), make it public (`publish`) and let 18+ titles in
+(`adult`). 18+ sources take `adult=1`; without it `adultHidden` counts the ones left out.
+
+`preview` takes a group's body, of which only `sources` has to be there, and saves nothing. It asks up to six of the sources
+for the first page of what they list: `looked` is how many titles that was, `could` how many the filters let through, `out` how
+many each filter keeps out, `content` up to 24 that could fit, `sources` how each source did (`problem`: `unavailable`, `slow`,
+`failed` or null) and `notAsked` how many more the group has. What a source answered is kept for ten minutes, for this
+account alone. The preview never says whether the server knows a title already, since that would tell that somebody
+collects it. Twenty a minute.
+
+`preview/length` opens one of the titles that account has just been shown, `{source, title, maxPages, maxChapters}`, and answers
+`{chapters, pages, exact}`. It counts no further than the limits, and `exact` is false when it stopped there. Sixty a minute;
+a **502** when the source did not say.
+
+**Afterwards.** `activity`, for those who may change the group, says what became of its titles: `coming`, all that are on their
+way, on the first page only, and `content`, the others, latest first, with a `next` cursor (`limit` 30, at most 100). Each is
+`{id, title, author, url, source, state, at, chapters, pages, bytes, error, retryAt, kept}`, its `state` one of `waiting`,
+`loading`, `retrying`, `ready`, `failed` and `gone`. `titles/:short` takes `{kept}`, to keep one whatever the group's limits say,
+and DELETE takes it out of the group.
 
 `GET /api/admin/shorts` answers the limits, what is in use (`bytes`, `freeBytes`, `downloadedToday`, `titles`), why nothing is
 being collected (`wait`, null when it is), and per member how many groups they have and how many bytes those hold: a count

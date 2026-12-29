@@ -34,6 +34,7 @@ import { IncognitoBanner, useIncognito } from './IncognitoBanner';
 import { AdultBanner } from './AdultToggle';
 import { usePrefetchSeriesOnClick } from '@/lib/seriesPrefetch';
 import { scrollMemory } from '@/lib/scrollMemory';
+import { onShortsScreen } from '@/lib/immersive';
 import { acknowledgeNativeAppControls, hasNativeSignInLanding } from '@/lib/native';
 import { providerReturnURL } from '@/lib/mobileSignIn';
 import { useNativeNavigationLayout, usesSideNavigation } from '@/lib/nativeLayout';
@@ -109,7 +110,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   const [paletteSeed, setPaletteSeed] = useState('');
   // Wide browsers keep their rail. A supported iOS host may ask for that same themed rail when its layout turns vertical.
   const wide = useWideViewport();
-  const nativeLayout = useNativeNavigationLayout(!hostNavigation && (status === 'authed' || status === 'offline') && !path.startsWith('/reader'));
+  const nativeLayout = useNativeNavigationLayout(!hostNavigation && (status === 'authed' || status === 'offline') && !path.startsWith('/reader') && !onShortsScreen(path));
   const nativeSide = nativeLayout === 'side';
   const sideNavigation = !hostNavigation && usesSideNavigation(wide, nativeLayout);
   // The iOS wrapper's own Servers button, for when these controls are out of reach (offline, the downloads alone). Loading
@@ -131,7 +132,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   // it. It needs a signed-in viewer who may download, so offline it asks nothing.
   useServerDownloads({ poll: true, enabled: !path.startsWith('/reader') });
   // Ctrl/Cmd+K, "/", or just typing, anywhere in the app (reader keeps its own keys; palette skipped there)
-  usePaletteHotkeys(setPalette, status === 'authed' && !path.startsWith('/reader'), setPaletteSeed);
+  usePaletteHotkeys(setPalette, status === 'authed' && !path.startsWith('/reader') && !onShortsScreen(path), setPaletteSeed);
   // Incognito reading (v0.61.0): kept here, above every early return, so the reader's progress payload knows it on the
   // reader's own route too, where this shell renders nothing of its own (components/IncognitoBanner.tsx).
   useIncognito();
@@ -216,6 +217,8 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   const immersive = path.startsWith('/reader');
   if (immersive && user && !isDesktop()) return <ReaderSession key={user.id} owner={user.id}>{children}</ReaderSession>;
   if (immersive) return <>{children}</>;
+  // The feed of Shorts has the screen to itself as well (components/ShortsFeed.tsx). Signed in only: offline there is none.
+  if (status === 'authed' && onShortsScreen(path)) return <>{children}</>;
 
   // Home, Library and Series all have local views that can open without server queries.
   if (status === 'offline' && path !== '/' && !path.startsWith('/downloads') && !path.startsWith('/library') && !path.startsWith('/series')) return <OfflineLanding />;

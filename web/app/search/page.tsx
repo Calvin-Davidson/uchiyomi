@@ -43,8 +43,8 @@ function SearchInner() {
   });
   // v0.55.4: the pages and settings the query names, as the palette lists them (a phone has no palette): under the
   // series, admins' only for admins, none of Desktop's missing ones there (lib/destinations.ts).
-  const { isAdmin } = useAuth();
-  const places = useMemo(() => findDestinations(debounced, { admin: isAdmin, desktop: isDesktop(), limit: 8 }), [debounced, isAdmin]);
+  const { isAdmin, user } = useAuth();
+  const places = useMemo(() => findDestinations(debounced, { admin: isAdmin, desktop: isDesktop(), shorts: user?.shorts, limit: 8 }), [debounced, isAdmin, user?.shorts]);
 
   const remember = (term: string) => {
     if (!term) return;

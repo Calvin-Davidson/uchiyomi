@@ -45,6 +45,9 @@ import { authorizeMobileSignIn, exchangeMobileSignIn } from '../lib/mobileSignIn
 import { authMode, bootstrapSub, mayBootstrap, rescueAdmin, ssoOnly } from '../lib/authMode';
 import { applyMemberDefaults } from '../lib/memberDefaults';
 import { talkOn } from '../lib/comments';
+import { OWNED } from '../lib/backend';
+import { mayUseShorts } from '../lib/shorts/access';
+import { viewCtxFor } from '../lib/visibility';
 import { verifyLoginPassword } from '../lib/loginPassword';
 import { profileKind, type ProfileRow } from '../lib/profiles';
 import { clientZone } from '../lib/clientAddr';
@@ -121,6 +124,9 @@ async function userPayload(userId: string) {
     // v0.90.0: whether this server has chapter comments at all (lib/comments.ts talkOn: the owned library and two or more
     // members), so Profile → Settings → Reading offers Comments and reactions only where there is talk to switch off.
     talk: await talkOn(),
+    // Whether there is a Shorts for this account: the server has it switched on, and the account may use it
+    // (lib/shorts/access.ts). The web shows its way in by this; every route of it asks again.
+    shorts: env.SHORTS && OWNED && !!user && mayUseShorts(await viewCtxFor(user.id, user.role)),
   };
 }
 
