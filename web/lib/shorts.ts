@@ -190,19 +190,25 @@ export function wheelStep(w: Wheel, dy: number, now: number): { wheel: Wheel; st
 
 // ---- how somebody reads -------------------------------------------------------------------------------------------
 
-/** Their own choices, on the account (app_settings `shorts`). */
+/** Their own choices, on the account (app_settings `shorts`). What nobody chose is not stored, and is as below. */
 export interface ShortsPrefs {
-  /** Which way pages turn: as each series does, or always one way. */
-  direction: 'series' | 'ltr' | 'rtl';
-  /** After the last page, go on to the next short by itself. */
+  /** As the library's reader has them (lib/readerPrefs.ts): a page at a time, or everything in one column that is scrolled. */
+  mode: 'paged' | 'vertical';
+  /**
+   * Paged: the side the next page is on. To the right, whatever the series says of itself, unless somebody wants `series`.
+   * ⚠️ Not called `direction`: the first build stored that as `series` along with any other choice, so read again it
+   * would put the next page on the left for people who never asked for that.
+   */
+  turn: 'ltr' | 'rtl' | 'series';
+  /** Paged: after the last page, go on to the next short by itself. */
   advance: boolean;
 }
 export function prefsOf(settings: Record<string, unknown> | null | undefined): ShortsPrefs {
   const s = (settings?.shorts ?? {}) as Partial<ShortsPrefs>;
-  return { direction: s.direction === 'ltr' || s.direction === 'rtl' ? s.direction : 'series', advance: s.advance === true };
+  return { mode: s.mode === 'vertical' ? 'vertical' : 'paged', turn: s.turn === 'rtl' || s.turn === 'series' ? s.turn : 'ltr', advance: s.advance === true };
 }
 export const isRtl = (c: Pick<ShortCard, 'rtl' | 'strip'>, p: ShortsPrefs): boolean =>
-  !c.strip && (p.direction === 'series' ? c.rtl : p.direction === 'rtl');
+  p.mode === 'paged' && !c.strip && (p.turn === 'series' ? c.rtl : p.turn === 'rtl');
 
 /** Time on the last page before it goes on by itself. */
 export const ADVANCE_MS = 5000;

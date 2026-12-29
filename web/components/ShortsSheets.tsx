@@ -92,10 +92,12 @@ export function MoreSheet({ card, onClose, onDetails, onLess, onFeed }: {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const prefs = prefsOf(user?.settings);
+  // Only what they chose is written down (lib/shorts.ts ShortsPrefs).
+  const kept = (user?.settings?.shorts ?? {}) as Partial<ShortsPrefs>;
   const save = (p: Partial<ShortsPrefs>) => {
-    const next = { ...prefs, ...p };
+    const next = { ...kept, ...p };
     setSettings({ shorts: next });
-    api('/api/settings', { method: 'PUT', json: { shorts: next } }).catch(() => { setSettings({ shorts: prefs }); toast(tr('Could not save'), 'error'); });
+    api('/api/settings', { method: 'PUT', json: { shorts: next } }).catch(() => { setSettings({ shorts: kept }); toast(tr('Could not save'), 'error'); });
   };
   const reset = async () => {
     setBusy(true);
@@ -117,15 +119,28 @@ export function MoreSheet({ card, onClose, onDetails, onLess, onFeed }: {
         </>
       )}
       <Heading>{tr('Reading')}</Heading>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-2">
-        <span className="text-sm text-fog-200">{tr('Reading direction')}</span>
-        <Segmented label={tr('Reading direction')} value={prefs.direction} onChange={(direction) => save({ direction })}
-          options={[{ value: 'series', label: tr('Series default') }, { value: 'ltr', label: tr('Left to right') }, { value: 'rtl', label: tr('Right to left') }]} />
+      <div className="px-2 py-2" data-more="mode">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-fog-200">{tr('Reading mode')}</span>
+          <Segmented label={tr('Reading mode')} value={prefs.mode} onChange={(mode) => save({ mode })}
+            options={[{ value: 'paged', label: tr('Paged (swipe)') }, { value: 'vertical', label: tr('Webtoon (scroll)') }]} />
+        </div>
+        <p className="mt-1.5 text-xs text-fog-500">{prefs.mode === 'paged' ? tr('A page at a time, sideways. Up and down goes from short to short.') : tr('Scroll down to read, and straight on into the next short.')}</p>
       </div>
-      <div className="flex items-center justify-between gap-3 px-2 py-2">
-        <span className="min-w-0 text-sm text-fog-200">{tr('Go on to the next short after the last page')}</span>
-        <Switch on={prefs.advance} onChange={(advance) => save({ advance })} label={tr('Go on to the next short after the last page')} />
-      </div>
+      {/* Neither means anything while everything is in one column. */}
+      {prefs.mode === 'paged' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-2" data-more="turn">
+            <span className="text-sm text-fog-200">{tr('Reading direction')}</span>
+            <Segmented label={tr('Reading direction')} value={prefs.turn} onChange={(turn) => save({ turn })}
+              options={[{ value: 'ltr', label: tr('Left to right') }, { value: 'rtl', label: tr('Right to left') }, { value: 'series', label: tr('Series default') }]} />
+          </div>
+          <div className="flex items-center justify-between gap-3 px-2 py-2">
+            <span className="min-w-0 text-sm text-fog-200">{tr('Go on to the next short after the last page')}</span>
+            <Switch on={prefs.advance} onChange={(advance) => save({ advance })} label={tr('Go on to the next short after the last page')} />
+          </div>
+        </>
+      )}
       <Heading>{tr('About you')}</Heading>
       <Choice icon={<IcEyeOff width={18} height={18} />} label={tr(FEED_NAME.hidden)} onClick={() => onFeed({ kind: 'hidden' })} data-more="hidden" />
       <button type="button" disabled={busy} onClick={() => void reset()} data-more="reset" className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-start transition hover:bg-white/[0.04] disabled:opacity-45">

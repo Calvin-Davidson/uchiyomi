@@ -2172,7 +2172,7 @@ by nobody else, and its first shorts are there a few minutes later; the page fil
 opens the whole form instead ([below](#short-groups-what-the-server-collects)). If your account cannot make a group, the
 page says why.
 
-**Getting around.**
+**Getting around.** A page at a time, which is how it starts:
 
 | | Next or previous short | Next or previous page | Show or hide the controls |
 |---|---|---|---|
@@ -2180,14 +2180,23 @@ page says why.
 | Keyboard | ↓ or ↑ | ← or →, **Space** | **C** |
 | Mouse | The wheel, one short a notch | **Shift** and the wheel, or click an edge | Click the middle |
 
-Pinch, double-tap or double-click to come closer; while you are, dragging moves the page and nothing turns. A webtoon's
-tall pages scroll inside their short, and the next swipe after the end goes on. **L** puts a short in your favourites,
-**F** is full screen and **Esc** leaves. A short opens on the page you left it on.
+The next page is to the right, whichever way the series itself reads. **⋯ → Reading direction** turns that round, or follows
+each series (*Series default*), which for most manga puts the next page on the left. A webtoon's tall pages scroll inside
+their short, and the next swipe after the end goes on.
+
+**Endless scroll.** With **⋯ → Reading mode → Webtoon (scroll)** Shorts reads as your library does: every page under the one
+before it, and the next short right below the last page, with its name in between. Just keep scrolling. A tap anywhere
+shows or hides the controls; **Next short** beside the page goes past one that does not appeal. On a keyboard **Space** and
+↓ scroll most of a screen on, and → and ← go to the next short and the one before. The reader's **Page gap** and **Column
+width** count here too. The choice is kept on your account, and changing it leaves you at the page you were on.
+
+In either, pinch, double-tap or double-click to come closer. **L** puts a short in your favourites, **F** is full screen and
+**Esc** leaves. A short you had started opens on the page you left it on.
 
 **The keys beside the page** are **Favourite**, **Mark read**, **Hide** (it does not come up again) and **Share**, a link
 that opens for anybody on the server who may read that short. Tap the title for its **Details**. **⋯** has the page on its
-own site, **Less like this**, the reading direction (as each series does, or always one way) and **Go on to the next short
-after the last page**, which is off until you turn it on.
+own site, **Less like this**, how you read (above) and, a page at a time, **Go on to the next short after the last page**,
+which is off until you turn it on.
 
 **Feeds.** The name at the top opens the list; **Manage** in it goes to the Short Groups themselves:
 

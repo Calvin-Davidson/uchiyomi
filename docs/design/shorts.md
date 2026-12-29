@@ -242,6 +242,9 @@ library's own series, the library's rules? Anything else is a 404, never a 403.
 └──────────────────────────────┘
 ```
 
+There are two ways to read, under the names the library's reader has for them, and the choice is on the account
+(`app_settings` `shorts.mode`). **Paged (swipe)** is what it starts with:
+
 | | Next / previous short | Next / previous page | Show or hide controls |
 |---|---|---|---|
 | Touch | Swipe up / down | Swipe sideways, or tap an edge | Tap the middle |
@@ -250,17 +253,32 @@ library's own series, the library's rules? Anything else is a 404, never a 403.
 
 Also on the keyboard: L for a favorite, F for full screen, Esc to zoom out and then to leave.
 
-- Direction follows the series, or the person's own choice. Right to left turns the sideways keys and swipes round.
-- Pinch or double-tap zooms. While zoomed, dragging pans and neither track moves.
+- **The next page is on the right**, whatever the series says of itself. Somebody can turn that round, or have it follow each
+  series. It followed the series at first, and the next page on the left reads as going back to most people who tap.
 - After the last page it waits for a swipe, or goes on by itself if the person turns that on.
-- The previous, current and next shorts are mounted, with two pages either side of the current one. The page in view is
-  asked for first and by itself, the ones around it once it is there, and what somebody has gone past is called off: on a
-  slow line nothing holds up the short they stopped at. Pages are asked for at the width the screen shows.
+- The previous, current and next shorts are mounted, with two pages either side of the current one.
 - Both tracks are the browser's own scrolling, snapped. Chrome lets three or four in ten short, quick flicks spring back;
   `useFlick.ts` looks just after the finger has left and sends those on. A mouse wheel moves one short a notch, a trackpad
   one per push however long it coasts (`lib/shorts.ts` `wheelStep`).
+- Tall pages scroll inside their short, and a swipe from its end goes on.
+
+**Webtoon (scroll)** is one column, as the library's reader has it for chapters: every page under the one before, and the
+next short below the last page, announced by its name. The finger, the wheel, Space and ↓ scroll; → and ← go from short to
+short, and so does a key beside the page, which a swipe up no longer does.
+
+- Where a page lies is worked out from the sizes the server gave (`lib/shortsColumn.ts`) and never measured back; the
+  arithmetic is the reader's (`lib/readerWindow.ts`), and so are its page gap and column width. Pages a screen behind and
+  two and a half ahead are mounted, whichever short they belong to.
+- The short being read is the one 40 % down the screen. Changing the mode, the zoom or the width leaves the page being
+  read where it is.
+
+In both:
+
+- Pinch or double-tap zooms.
+- The page in view is asked for first and by itself, the ones around it once it is there, and what somebody has gone past is
+  called off: on a slow line nothing holds up the short they stopped at. Pages are asked for at the width the screen shows.
+- A short's last page counts as reached when its end shows.
 - On a wide screen the title and the progress stand in the margin beside an upright page, with nothing across it.
-- Tall pages scroll inside their short. Its last page counts as reached when its end shows, and a swipe from there goes on.
 - Favorites, History and Hidden open as a shelf of covers, where an entry can be taken out, and a cover opens the feed there.
 - On a phone Shorts takes Search's place in the bar, and Home has a key for search. The iPhone app draws its own bar, so
   there Home's key opens Shorts.
@@ -315,3 +333,6 @@ can be made of, and the preview; and the admin's limits, pause and Remove all. S
 3. **Reading shorts does not count as reading.** Thirty one-shots an evening would swamp streaks, Wrapped, badges and the
    household board. Shorts keeps its own history, and nothing goes to trackers.
 4. **Long webtoon strips are allowed.** The page scrolls inside the short, and a swipe at its end moves on.
+
+After trying steps 1 to 3, the same day: the next page is on the right by default, and endless scroll is there to choose
+(both under *Screens*). Step 4 waits.

@@ -1986,6 +1986,10 @@ it: `{page, completed, favorite, hidden, disliked, seenAt}`. Its pictures are `/
 - `DELETE /api/shorts/history`, or one entry of it, forgets what was read. It does not come up as new again. `reset` starts
   the recommendations over and touches nothing else.
 
+How an account reads is the key `shorts` of its settings (`PUT /api/settings`): `{mode: 'paged' | 'vertical', turn: 'ltr' |
+'rtl' | 'series', advance}`. What it leaves out is as the web starts: a page at a time, the next one to the right, and
+waiting after the last.
+
 Nothing here reaches reading statistics, streaks, the household's boards or a tracker, and in Incognito only the place is
 kept. A short is open to whoever has it in a public group, in one of their own, or among their favourites, within their age
 limit; it is asked again for every page and every picture, and every no is the same **404**. Pictures of a short that no

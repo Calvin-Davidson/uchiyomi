@@ -5,6 +5,7 @@ import { containWidth, drawnWidth, fitWidth, neverSofter, panReach } from '@/lib
 import { isCatch, readTap, undoWindow, type TapZone } from '@/lib/readerGesture';
 import { zoomedScrollOffset } from '@/lib/readerPagedScroll';
 import { shortPage, type ShortCard } from '@/lib/shorts';
+import { PROBE, USUAL } from '@/lib/shortsColumn';
 import { useFlick } from '@/lib/useFlick';
 import { t as tr } from '@/lib/i18n';
 
@@ -26,19 +27,15 @@ export interface PagesHandle {
 /** How much closer a double tap comes. */
 const CLOSE_UP = 2.2;
 const ZOOM_MAX = 4;
-/** The widest a column of tall pages gets: past this they are only bigger, not easier to read. */
-const COLUMN_MAX = 760;
-/** Where on the screen the page being read is looked for in a column, from its top. */
-const PROBE = 0.4;
-/** A page that says no size is taken to be shaped like most. */
-const USUAL = 1.45;
+/** The widest a column of pages gets: past this they are only bigger, not easier to read. */
+export const COLUMN_MAX = 760;
 
 type Size = { w: number; h: number };
 /** `now`: on screen. `next`: the one after, loaded ahead. `back`: the one before, kept as it was left. */
 export type Lead = 'now' | 'next' | 'back';
 
 /** The element's own size, kept in step. */
-function useSize(ref: RefObject<HTMLElement | null>): Size {
+export function useSize(ref: RefObject<HTMLElement | null>): Size {
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
@@ -56,14 +53,19 @@ function useSize(ref: RefObject<HTMLElement | null>): Size {
  * A page's picture. Taken away while it is still on its way, it is called off: an <img> that has left the page goes on
  * loading, and a flick through ten shorts would load all ten before the one they stopped at.
  */
-const PageImg = memo(function PageImg({ src, n, className, onDrawn }: { src: string; n: number; className: string; onDrawn: (n: number) => void }) {
+export const PageImg = memo(function PageImg({ src, n, of, className, onDrawn }: {
+  src: string; n: number;
+  /** Whose page it is, handed back with it: for one listener to the pages of several shorts. */
+  of?: string;
+  className: string; onDrawn: (n: number, of?: string) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
     // Looked at once it is gone: React's strict mode runs this on a page that stays.
     return () => { setTimeout(() => { if (el && !el.isConnected) el.querySelectorAll('img').forEach((i) => { if (!i.complete) i.removeAttribute('src'); }); }); };
   }, []);
-  const loaded = useCallback(() => onDrawn(n), [onDrawn, n]);
+  const loaded = useCallback(() => onDrawn(n, of), [onDrawn, n, of]);
   return <div ref={box} className="h-full w-full"><ReaderImg src={src} alt={tr('Page {n}', { n })} className={className} onLoaded={loaded} /></div>;
 });
 
@@ -126,9 +128,9 @@ function useHandle(handle: Props['handle'], lead: Lead, turn: PagesHandle['turn'
 }
 
 /** The widest each page was asked for: a zoom out keeps the sharper copy it has. */
-function useFit() {
-  const asked = useRef(new Map<number, number>());
-  return (i: number, css: number): number => {
+export function useFit() {
+  const asked = useRef(new Map<number | string, number>());
+  return (i: number | string, css: number): number => {
     const f = neverSofter(asked.current.get(i), fitWidth(css, typeof window === 'undefined' ? 1 : window.devicePixelRatio));
     asked.current.set(i, f);
     return f;
@@ -136,7 +138,7 @@ function useFit() {
 }
 
 /** Taps, double taps and pinches on a track, and the drag of a page seen close up. */
-function useTouch(o: {
+export function useTouch(o: {
   el: RefObject<HTMLElement | null>; mode: 'paged' | 'vertical'; zoom: number; moved: RefObject<number>;
   zoomTo: (z: number, at?: { x: number; y: number }) => void; drag: (dx: number, dy: number) => void;
   /** Do what a tap there does, and answer how to take it back: a double click may still turn out to be one. */

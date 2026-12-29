@@ -37,13 +37,15 @@ export function RoundKey({ label, onClick, on, pressed, className = '', children
  *
  * Kept in place while it is away, only faded and out of reach (`inert`), so nothing is laid out again on the way back.
  */
-export function ShortsChrome({ shown, card, feed, page, rtl, onLeave, onFeeds, onMore, onDetails, onMark, onHide, onShare, onGo, canBack, canNext }: {
+export function ShortsChrome({ shown, card, feed, page, rtl, column, onLeave, onFeeds, onMore, onDetails, onMark, onHide, onShare, onGo, canBack, canNext }: {
   shown: boolean;
   card?: ShortCard;
   feed: Feed;
   page: number;
   /** The bar fills the way the pages run. */
   rtl: boolean;
+  /** The feed is read by scrolling (ShortsColumn.tsx). */
+  column: boolean;
   onLeave: () => void;
   onFeeds: () => void;
   onMore: () => void;
@@ -62,8 +64,8 @@ export function ShortsChrome({ shown, card, feed, page, rtl, onLeave, onFeeds, o
   // On a wide screen an upright page leaves room for all of this at its sides: nothing runs across it, and no shade has to
   // lie over it. A column of tall pages is wider (ShortPages COLUMN_MAX), and a page on its side takes the whole screen.
   const [w, h] = card?.pages[page - 1] ?? [];
-  const [above, below] = w && h && w > h ? ['', '']
-    : card?.strip ? ['xl:landscape:bg-none', 'xl:landscape:max-w-60 xl:landscape:bg-none'] : ['lg:landscape:bg-none', 'lg:landscape:max-w-60 lg:landscape:bg-none'];
+  const [above, below] = !column && w && h && w > h ? ['', '']
+    : column || card?.strip ? ['xl:landscape:bg-none', 'xl:landscape:max-w-60 xl:landscape:bg-none'] : ['lg:landscape:bg-none', 'lg:landscape:max-w-60 lg:landscape:bg-none'];
   return (
     <div data-shorts-chrome={shown ? 'on' : 'off'} inert={!shown || undefined}
       className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-200 ${shown ? '' : 'opacity-0'}`}>
@@ -90,6 +92,14 @@ export function ShortsChrome({ shown, card, feed, page, rtl, onLeave, onFeeds, o
             <IcEyeOff width={21} height={21} />
           </RoundKey>
           <RoundKey label={tr('Share')} onClick={() => onShare(card)}><IcShare width={21} height={21} /></RoundKey>
+        </div>
+      )}
+
+      {/* With a finger, a swipe up goes to the next one -- but not in a column, where it reads on: past one that does not appeal
+          there is this, in the corner the title leaves free. A wide screen has its own, below. */}
+      {card && column && (
+        <div className="absolute bottom-[max(3rem,calc(env(safe-area-inset-bottom)+2.5rem))] end-3 z-10 lg:hidden">
+          <RoundKey label={tr('Next short')} onClick={() => onGo(1)}><IcChevronRight width={20} height={20} className="rotate-90" /></RoundKey>
         </div>
       )}
 

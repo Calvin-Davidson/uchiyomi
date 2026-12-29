@@ -2,7 +2,7 @@
   "_meta": {
     "language": "de",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 5245
+    "strings": 5247
   },
   "AniList manga URL or ID": "AniList-Manga-URL oder -ID",
   "Could not load the AniList link.": "Die AniList-Verknüpfung konnte nicht geladen werden.",
@@ -5248,5 +5248,7 @@
   "Titles opened: {n} · fit: {m}": "Geöffnete Titel: {n} · passend: {m}",
   "Too long": "Zu lang",
   "Time between checks": "Abstand zwischen den Prüfungen",
-  "How often its sources are asked for new titles.": "Wie oft ihre Quellen nach neuen Titeln gefragt werden."
+  "How often its sources are asked for new titles.": "Wie oft ihre Quellen nach neuen Titeln gefragt werden.",
+  "A page at a time, sideways. Up and down goes from short to short.": "Seite für Seite, seitwärts. Auf und ab geht es von Short zu Short.",
+  "Scroll down to read, and straight on into the next short.": "Zum Lesen nach unten scrollen, und gleich weiter in den nächsten Short."
 }
