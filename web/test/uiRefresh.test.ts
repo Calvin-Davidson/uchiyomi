@@ -121,6 +121,15 @@ test('the shell: wide or supported native side navigation, with hooks before any
     'not banner, bar, sidebar, page -- in that order');
 });
 
+test('Shorts takes no tab from the phone\'s bottom bar: it opens from a key at the top of Home', () => {
+  // Shorts had Search's tab at first. Reintroduce by swapping one tab for another where the server has Shorts: "a tab
+  // depends on Shorts" fails.
+  const nav = code(read('components/BottomNav.tsx'));
+  assert.deepEqual([...nav.matchAll(/\{ href: '([^']+)'/g)].map((m) => m[1]), ['/', '/library', '/search', '/discover', '/downloads', '/profile'], 'the bar lost a tab, or has another');
+  assert.doesNotMatch(nav, /shorts/i, 'a tab depends on Shorts');
+  assert.match(code(read('app/page.tsx')), /\{user\?\.shorts && \(\s*<Link href="\/shorts\/" data-home-shorts aria-label=\{tr\('Shorts'\)\}/, 'a phone has no way into Shorts');
+});
+
 test('art under the chrome: one page says so, two say so, and the bar is clear only at the top', () => {
   // Reintroduce a flag for the counter: a page change mounts the next page's art before the last one's leaves, and the
   // last one's leaving would clear the bar over the next page's art.

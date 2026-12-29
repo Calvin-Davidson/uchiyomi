@@ -280,8 +280,8 @@ In both:
 - A short's last page counts as reached when its end shows.
 - On a wide screen the title and the progress stand in the margin beside an upright page, with nothing across it.
 - Favorites, History and Hidden open as a shelf of covers, where an entry can be taken out, and a cover opens the feed there.
-- On a phone Shorts takes Search's place in the bar, and Home has a key for search. The iPhone app draws its own bar, so
-  there Home's key opens Shorts.
+- On a phone a key at the top of Home opens Shorts, in the browser and in the iPhone app alike. The bottom bar keeps the
+  tabs it had.
 
 `/shorts/groups/` lists groups as cards, a person's own first: cover, name, visibility, sources, ready and unread counts,
 size, last refresh, what it is doing, and whether a source has a problem. It is inside the app's own shell, unlike the feed:
@@ -325,9 +325,10 @@ can be made of, and the preview; and the admin's limits, pause and Remove all. S
 
 ## Decided, 2026-12-29
 
-1. **On a phone Shorts takes Search's place** in the bottom bar while `SHORTS` is on, with search moving to a key at the
-   top of Home. The bar already has six entries; a seventh leaves about 45 px each on a 360 px phone, too little for
-   labels like *Bibliothek* or *Обзор источников*. The Library has its own search box.
+1. **For now Shorts takes nothing out of the UI there is.** On a phone it opens from a key at the top of Home, and the
+   bottom bar stays as it was, **Search** included. The bar already has six entries; a seventh leaves about 45 px each on
+   a 360 px phone, too little for labels like *Bibliothek* or *Обзор источников*. (At first Shorts took Search's place in
+   the bar; that was turned back the same day.)
 2. **A favorite outlives its group.** When a public group turns private or is deleted, the person who saved a short from
    it can still read that one short, and nothing else about the group stays visible.
 3. **Reading shorts does not count as reading.** Thirty one-shots an evening would swamp streaks, Wrapped, badges and the

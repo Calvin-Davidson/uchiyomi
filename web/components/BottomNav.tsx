@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { IcHome, IcGrid, IcSearch, IcDownload, IcUser, IcPlus, IcShorts } from './icons';
+import { IcHome, IcGrid, IcSearch, IcDownload, IcUser, IcPlus } from './icons';
 import { useAuth, canDownload } from '@/lib/auth';
 import { keys, t as tr } from '@/lib/i18n';
 import { isDesktop, DESKTOP_HIDDEN } from '@/lib/desktop';
@@ -15,9 +15,8 @@ import { LibraryTabIcon } from './DownloadsRing';
 // `keys()` is the identity function; it exists so these reach the translation extractor, which
 // cannot see a label rendered as `tr(label)`. This nav shipped untranslated once already.
 // See lib/i18n.ts.
-const NAV_LABELS = keys('Home', 'Library', 'Search', 'Discover', 'Offline', 'You', 'Shorts');
-interface Tab { href: string; label: (typeof NAV_LABELS)[number]; Icon: typeof IcHome; match: (p: string) => boolean }
-const items: Tab[] = [
+const NAV_LABELS = keys('Home', 'Library', 'Search', 'Discover', 'Offline', 'You');
+const items = [
   { href: '/', label: NAV_LABELS[0], Icon: IcHome, match: (p: string) => p === '/' },
   { href: '/library', label: NAV_LABELS[1], Icon: IcGrid, match: (p: string) => p.startsWith('/library') || p.startsWith('/series') },
   { href: '/search', label: NAV_LABELS[2], Icon: IcSearch, match: (p: string) => p.startsWith('/search') },
@@ -27,12 +26,6 @@ const items: Tab[] = [
   { href: '/downloads', label: NAV_LABELS[4], Icon: IcDownload, match: (p: string) => p.startsWith('/downloads') },
   { href: '/profile', label: NAV_LABELS[5], Icon: IcUser, match: (p: string) => p.startsWith('/profile') || p.startsWith('/settings') || p.startsWith('/admin') },
 ];
-
-/**
- * On a server with Shorts it has Search's place, and searching is a key at the top of Home (app/page.tsx), beside the
- * Library's own box: a seventh tab would leave some 45 px each on a small phone, too little for "Bibliothek".
- */
-const SHORTS: Tab = { href: '/shorts', label: NAV_LABELS[6], Icon: IcShorts, match: (p: string) => p.startsWith('/shorts') };
 
 export function BottomNav({ nativeSide = false }: { nativeSide?: boolean }) {
   return nativeSide ? null : <BottomNavigation />;
@@ -54,8 +47,7 @@ function BottomNavigation() {
   const offline = status === 'offline';
   // An account that may not add series has nothing to do on Discover -- every route the page calls is now
   // refused for it -- so the tab is a promise the app cannot keep. The page itself says so if you type it.
-  const tabs = user?.shorts ? items.map((i) => (i.href === '/search' ? SHORTS : i)) : items;
-  const allowed = canDownload(user) ? tabs : tabs.filter((i) => i.href !== '/discover');
+  const allowed = canDownload(user) ? items : items.filter((i) => i.href !== '/discover');
   // Uchiyomi Desktop has no Offline tab: the chapters are already on this disk (lib/desktop.ts).
   const shown = isDesktop() ? allowed.filter((i) => !(DESKTOP_HIDDEN.navHrefs as readonly string[]).includes(i.href)) : allowed;
   return (

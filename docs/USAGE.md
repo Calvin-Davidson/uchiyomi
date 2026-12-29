@@ -172,8 +172,7 @@ rails), **Library**, **Lists**, **Discover**, **Reading history**, **Moments**, 
 pointer on it, or Tab into it, and it opens with their names. The top bar holds search, the **Updates** bell and your
 profile; **Check for new chapters** is a key on **Updates**. On a phone the bar along the bottom has **Home**,
 **Library**, **Search**, **Discover**, **Offline** and **You**. On a server with [Shorts](#shorts-short-reads-one-after-another)
-the sidebar has **Shorts** too, and on a phone it takes **Search**'s place in the bar; search is then a key at the top of
-**Home**.
+the sidebar has **Shorts** too, and on a phone it is a key at the top of **Home**.
 
 **Customize Home** (since v0.66.0): the key at the end of the greeting's line lists Home's rails — *Keep reading*,
 *For you*, *New episodes*, your lists and the rest — each with arrows to move it up or down (or drag a row to where it
@@ -2162,9 +2161,8 @@ One-shots and other short titles, a screen to each: finish one, swipe up, and th
 downloads them by itself. Only where whoever runs the server turned it on with `SHORTS=on`
 ([CONFIGURATION](CONFIGURATION.md#shorts)).
 
-**Opening it.** **Shorts** is in the sidebar on a computer. On a phone it takes **Search**'s place in the bottom bar, and
-search moves to the key at the top of **Home**. In the iPhone and iPad app the bar stays as it is, and that key opens
-Shorts.
+**Opening it.** **Shorts** is in the sidebar on a computer. On a phone, and in the iPhone and iPad app, it is the key at the
+top of **Home**, beside the **Updates** bell.
 
 **The first time** there is nothing to read yet, and Shorts asks what you feel like: pick a few moods, or none for a bit of
 everything, and a language where there is more than one, then **Start**. That makes a first **Short Group** of your own, seen
