@@ -141,6 +141,9 @@ const schema = z.object({
   LOCAL_NETWORKS: z.string().default(''),
   CACHE_DIR: z.string().default('/cache'),
   CONFIG_DIR: z.string().default('/config'),
+  // Shorts (lib/shorts): one-shots and other short titles, collected by the server and read one after another. Off
+  // unless switched on, so no upgrade starts downloading by itself. Without it there is no route and no worker.
+  SHORTS: envFlag(false),
   // Optional OIDC / SSO. Everything stays off unless an issuer and client id are set, so an install that
   // doesn't want it is unaffected. There is no refresh handling on purpose: we mint our own session at the
   // end of the flow and the IdP is only consulted at login.

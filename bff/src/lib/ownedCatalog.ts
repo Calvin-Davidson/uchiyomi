@@ -2,7 +2,7 @@
 // the lib_* tables. enrichSeries/booksForUser in catalog.ts then add per-user state exactly as before.
 import { q, one } from './db';
 import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, pagesInNameOrder, persistScan } from './library';
-import { ViewCtx, Params, visible, browsable, ADULT_RATING, adultFilter, adultFilterConfigured } from './visibility';
+import { ViewCtx, Params, visible, browsable, ADULT_RATING, SHORTS_LIBRARY, adultFilter, adultFilterConfigured } from './visibility';
 import { cleanDescription } from './htmlText';
 import { effectiveLang } from './seriesLang';
 import { noticeBook, noticeShown, visibleBookCount } from './noticeChapters';
@@ -572,7 +572,7 @@ const total = async (ctx: ViewCtx, where = 'TRUE', p = new Params(), cte = '', f
 export const owned = {
   libraries: async (ctx: ViewCtx) => {
     const rows = await q<{ id: string; name: string; age_rating: number | null; owner_user_id: string | null }>(
-      'SELECT id, name, age_rating, owner_user_id FROM libraries ORDER BY sort_order, name');
+      'SELECT id, name, age_rating, owner_user_id FROM libraries WHERE id <> $1 ORDER BY sort_order, name', [SHORTS_LIBRARY]);
     // A restricted viewer is told about the libraries they hold, not all of them: the list itself would
     // otherwise leak the existence and names of everything they cannot open.
     const held = rows.filter(r => (ctx.system || !r.owner_user_id || r.owner_user_id === ctx.userId)

@@ -4,7 +4,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { q } from './db';
 import { roleOf } from './auth';
-import { viewCtxFor } from './visibility';
+import { viewCtxFor, SHORTS_LIBRARY } from './visibility';
 import { privateFolderOwner } from './contentScope';
 import { claimPrivateContentRead, type PrivacyLease } from './privateFence';
 
@@ -32,6 +32,8 @@ async function forbiddenIds(ids:Set<string>,uid:string,historical=false):Promise
       LEFT JOIN lib_books b ON b.series_id=s.id AND b.id=ANY($1::text[])
       WHERE (s.id=ANY($1::text[]) OR b.id=ANY($1::text[]))
         AND ((s.is_private AND s.owner_user_id IS DISTINCT FROM $2::uuid)
+          -- What Shorts collected is nobody's library series: a private group may be the only reason it is here.
+          OR s.library_id='${SHORTS_LIBRARY}'
           OR EXISTS(SELECT 1 FROM libraries l WHERE l.id=s.library_id AND l.managed_private AND l.owner_user_id IS DISTINCT FROM $2::uuid))`,[values,uid]),
     q<{id:string}>('SELECT id FROM libraries WHERE id=ANY($1::text[]) AND managed_private AND owner_user_id IS DISTINCT FROM $2::uuid',[values,uid]),
     q<{id:string}>(`SELECT resource_id AS id FROM private_resource_owners r WHERE resource_id=ANY($1::text[]) AND owner_user_id<>$2::uuid

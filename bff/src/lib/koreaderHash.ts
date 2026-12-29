@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { q } from './db';
 import { LIBRARY_ROOT } from './library';
 import { regularFiles } from './archiveCaps';
+import { shortsBook } from './visibility';
 
 /** Signature of the bytes OPDS exports, including every page in a generated loose-image archive. */
 export async function bookFileSignature(path:string):Promise<string>{
@@ -30,7 +31,7 @@ export function backfillKoreaderHashes():Promise<number>{
 async function run():Promise<number>{
   const rows=await q<{id:string;root:string|null;file:string}>(`SELECT b.id,b.root,b.file FROM lib_books b
     LEFT JOIN koreader_hashes h ON h.book_id=b.id
-    WHERE b.pruned_at IS NULL AND (h.book_id IS NULL OR h.checked_at<now()-interval '1 hour' OR (h.scan_mtime IS DISTINCT FROM b.mtime AND h.checked_at<now()-interval '1 minute'))
+    WHERE b.pruned_at IS NULL AND NOT ${shortsBook('b')} AND (h.book_id IS NULL OR h.checked_at<now()-interval '1 hour' OR (h.scan_mtime IS DISTINCT FROM b.mtime AND h.checked_at<now()-interval '1 minute'))
     ORDER BY h.checked_at NULLS FIRST,b.id LIMIT 100`);
   for(const b of rows){
     const path=join(b.root||LIBRARY_ROOT,b.file);

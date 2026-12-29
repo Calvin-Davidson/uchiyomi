@@ -22,9 +22,10 @@ import { english, say, saids, type Part, type Said } from './said';
 
 /**
  * What started a download. The web app words each one (web/lib/serverDownloads.ts). `archive` is the slow
- * archive (#117): its chapters trickle in for days, so they count against a cap of their own (FINISHED_CAP).
+ * archive (#117): its chapters trickle in for days, so they count against a cap of their own (FINISHED_CAP). `shorts`
+ * is Shorts' collecting (lib/shorts/collect.ts), which is never recorded: see beginDownload.
  */
-export type Origin = 'add' | 'fetch' | 'fill' | 'check' | 'sweep' | 'repair' | 'bulk' | 'refetch' | 'server' | 'archive';
+export type Origin = 'add' | 'fetch' | 'fill' | 'check' | 'sweep' | 'repair' | 'bulk' | 'refetch' | 'server' | 'archive' | 'shorts';
 
 export type ActivityStatus = 'queued' | 'downloading' | 'done' | 'partial' | 'failed';
 
@@ -153,8 +154,14 @@ function prune(now = Date.now()) {
   }
 }
 
+/**
+ * ⚠️ What Shorts collects is not listed, nor written to download_log. The view shows an admin every download, and these
+ * can be what one member's private group asked for, which nobody else is told about; and hundreds a day would bury what
+ * somebody is waiting for. A group's own page says how its collecting goes. 0 is no entry: every call below ignores it.
+ */
 export function beginDownload(e: { folder: string; title: string; number: number; source: string }): number {
   const { origin, by } = currentOrigin();
+  if (origin === 'shorts') return 0;
   const id = nextId++;
   live.set(id, { id, ...e, origin, by, status: 'queued', startedAt: Date.now() });
   return id;

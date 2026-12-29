@@ -10,6 +10,7 @@ import { reservedPrivateFolder } from './contentScope';
 //
 // The preview runs the same statement and stops short of the UPDATE, so the count it promises is what the save does.
 import { visibleToAll } from './visibility';
+import { SHORTS_FOLDER } from './shorts/store';
 import { diskSpelling } from './libraryAdmin';
 import { LIBRARY_ROOT, DL_ROOT } from './library';
 import { toStoredRel, trimTrailingSlashes } from './relPath';
@@ -32,6 +33,7 @@ export async function storedFolders(raw: string[]): Promise<string[] | null> {
   for (const r of raw) {
     const typed = trimTrailingSlashes(toStoredRel(r).replace(/^\/+/, '')).trim();
     if (!typed || typed.includes('..') || typed.startsWith('/') || reservedPrivateFolder(typed)) return null;
+    if (typed === SHORTS_FOLDER || typed.startsWith(`${SHORTS_FOLDER}/`)) return null; // Shorts' own (lib/shorts/store.ts)
     const path = await diskSpelling([LIBRARY_ROOT, DL_ROOT], typed);
     if (!out.includes(path)) out.push(path);
   }

@@ -21,6 +21,7 @@ import { folderBusy, onRenumbered } from './numbering';
 import { runsInside } from './updater';
 import { runtime } from './runtime';
 import { renamedTo } from './chapterFile';
+import { SHORTS_LIBRARY } from './visibility';
 
 type Log = { info(m: string): void; warn(m: string): void };
 const RETRY_MS = 60_000;
@@ -114,7 +115,7 @@ async function renameSeries(seriesId: string, zeros: boolean): Promise<number> {
 /** Series holding a file whose name does not read the way the switch says. The cheap half of planNames, in SQL. */
 const waiting = (zeros: boolean) => q<{ id: string; folder: string }>(
   `SELECT DISTINCT s.id, s.folder FROM lib_books b JOIN lib_series s ON s.id = b.series_id
-    WHERE b.root = $1 AND s.renumber_plan IS NULL AND b.file ~ $2 ORDER BY s.folder`,
+    WHERE b.root = $1 AND s.renumber_plan IS NULL AND s.library_id <> '${SHORTS_LIBRARY}' AND b.file ~ $2 ORDER BY s.folder`,
   [DL_ROOT, zeros ? '/Chapter (0|[1-9][0-9]{0,2})([.][0-9]+)?[.]cbz$' : '/Chapter 0[0-9]{3}([.][0-9]+)?[.]cbz$']);
 
 const occupied = () => runtime.updating || runtime.repairing || runtime.stopping;

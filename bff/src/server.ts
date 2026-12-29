@@ -85,6 +85,9 @@ import notifyRoutes from './routes/notify';
 import translateRoutes from './routes/translate';
 import { stopEngine } from './lib/translate/engine';
 import commentRoutes from './routes/comments';
+import shortsRoutes from './routes/shorts';
+import { ensureShortsLibrary, shortsSettings } from './lib/shorts/store';
+import { startShorts } from './lib/shorts/worker';
 import { isDesktop } from './lib/desktop';
 import { installDesktopGuards } from './lib/desktopGuard';
 import { ensureDesktopUser } from './lib/desktopUser';
@@ -307,6 +310,11 @@ async function main() {
   await app.register(translateRoutes);
   // Chapter comments and reactions (v0.87.0): everywhere, as every plugin is; desktop answers 404 for them (lib/desktop.ts).
   await app.register(commentRoutes);
+  // Shorts (lib/shorts), only while SHORTS asks for it: off, its addresses do not exist. Its files are the built-in
+  // library's, so a server that reads from Komga has none.
+  const shortsOn = env.SHORTS && OWNED;
+  if (env.SHORTS && !OWNED) app.log.warn('shorts: SHORTS needs the built-in library and is ignored with LIBRARY_BACKEND=komga');
+  if (shortsOn) await app.register(shortsRoutes);
   // Neither OPDS nor the Komga-compatible API exists on desktop: both are for OTHER devices reading this
   // library, and the desktop server is reachable from this PC only (they return with "Share with my phone").
   if (!isDesktop()) await app.register(opdsRoutes);
@@ -741,6 +749,20 @@ async function main() {
    * started on the same series. Owned mode only, like the sweep: it writes DL_ROOT and lib_books.
    */
   if (OWNED) startArchive({ busy: jobBusy, log: app.log });
+
+  /**
+   * Shorts' collecting (lib/shorts/worker.ts), while SHORTS is on. Its library is there before anything can land; not
+   * while an admin has it paused, which is also how Remove all shorts leaves it, with that library gone on purpose. A
+   * database that cannot be asked costs Shorts this start, never the server.
+   */
+  if (shortsOn) {
+    try {
+      if (!(await shortsSettings()).paused) await ensureShortsLibrary();
+      startShorts(app.log);
+    } catch (e) {
+      app.log.error(e, 'shorts: could not start collecting');
+    }
+  }
 
   /**
    * Automatic hero banners (v0.51.0, lib/autoHero.ts): made from the series' own pages for every series without a

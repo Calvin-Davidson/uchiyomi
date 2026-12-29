@@ -1,5 +1,5 @@
 import { one, q, tx } from './db';
-import { NO_LIBRARIES, Params, visible, type ViewCtx } from './visibility';
+import { NO_LIBRARIES, Params, SHORTS_LIBRARY, visible, type ViewCtx } from './visibility';
 
 export const PRIVATE_FOLDER = '_private';
 export interface AddScope {
@@ -63,7 +63,7 @@ export async function resolveAddScope(
   }
   const id = requested.libraryId ?? 'lib';
   const lib = await one<{ id: string; path: string; owner_user_id: string | null; age_rating: number | null }>('SELECT id,path,owner_user_id,age_rating FROM libraries WHERE id=$1', [id]);
-  if (!lib || lib.owner_user_id || reservedPrivateFolder(lib.path) || (viewer.libraryIds && !viewer.libraryIds.includes(id))) return deny();
+  if (!lib || lib.id === SHORTS_LIBRARY || lib.owner_user_id || reservedPrivateFolder(lib.path) || (viewer.libraryIds && !viewer.libraryIds.includes(id))) return deny();
   if (viewer.maxAgeRating !== null && lib.age_rating !== null && lib.age_rating > viewer.maxAgeRating) deny();
   return { key: `shared:${id}`, libraryId: id, ownerUserId: null, visibility: 'shared', folderPrefix: lib.path };
 }
@@ -119,6 +119,8 @@ export async function deleteAccountPreservingPrivate(userId: string): Promise<'d
       OR EXISTS(SELECT 1 FROM libraries l WHERE l.id=s.library_id AND l.owner_user_id=$1) LIMIT 1`,[userId])).length) return 'owned_content';
     // An empty managed library has no content to transfer; orphaned disk paths remain quarantined by the scanner.
     await qq('DELETE FROM libraries WHERE owner_user_id=$1 AND managed_private AND NOT EXISTS(SELECT 1 FROM lib_series WHERE library_id=libraries.id)',[userId]);
+    // Their public Short Groups stay, as the server's own; every other group goes with the account (it cascades).
+    await qq(`UPDATE short_groups SET owner_user_id=NULL WHERE owner_user_id=$1 AND visibility='public'`,[userId]);
     await qq('DELETE FROM users WHERE id=$1',[userId]);
     return 'deleted';
   });

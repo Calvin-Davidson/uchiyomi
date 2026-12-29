@@ -903,6 +903,13 @@ export async function forgetSeries(id: string): Promise<ForgetResult | ForgetRef
       const gone = await qq(`DELETE FROM ${t} WHERE series_id = ANY($1) RETURNING 1`, [ids]);
       count(t, gone.length);
     }
+    // A short whose files these were (lib/shorts), or that pointed at this series in the library: the title stays in
+    // Shorts' catalogue without them, to be collected again when a group wants it. In this transaction, so no feed can
+    // meet a ready short with nothing behind it.
+    const shorts = await qq(
+      `UPDATE shorts SET series_id = NULL, linked = false, bytes = NULL, state = CASE WHEN state = 'ready' THEN 'cleaned' ELSE state END
+        WHERE series_id = ANY($1) RETURNING 1`, [ids]);
+    count('shorts', shorts.length);
     // (5) The rows themselves. One statement for every id: `merged_into` is ON DELETE SET NULL, and an
     // absorbed row left standing for even one statement would be flipped live by its survivor's delete.
     const b = await qq('DELETE FROM lib_books WHERE series_id = ANY($1) RETURNING 1', [ids]);

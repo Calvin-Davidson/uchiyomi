@@ -139,12 +139,12 @@ function firstLang(obj: any): string {
 /** The content ratings MangaDex gives a title. */
 const CONTENT_RATINGS = new Set(['safe', 'suggestive', 'erotica', 'pornographic']);
 
-function toSeries(m: any, source: string): SourceSeries {
+function toSeries(m: any, source: string, tagGroups: readonly string[] = ['genre', 'theme']): SourceSeries {
   const a = m.attributes || {};
   const cover = (m.relationships || []).find((r: any) => r.type === 'cover_art');
   const author = (m.relationships || []).find((r: any) => r.type === 'author' || r.type === 'artist');
   const genres = (a.tags || [])
-    .filter((t: any) => ['genre', 'theme'].includes(t.attributes?.group))
+    .filter((t: any) => tagGroups.includes(t.attributes?.group))
     .map((t: any) => firstLang(t.attributes?.name))
     .filter(Boolean);
   return {
@@ -254,9 +254,18 @@ function groupsOn(c: any): string[] {
  * group's attributes; without it the name is a second request per group. `groups` keeps the names apart
  * because MangaDex is the one source that lists them structurally, and `scanlator` joins them the way
  * Mihon shows a joint release, so the ComicInfo Translator tag reads the same from either app.
+ *
+ * ⚠️ A one-shot has no chapter number on MangaDex: `chapter` is null, and every group that released it has a row of its
+ * own like that. A list with no number anywhere is therefore ONE chapter, released once per row, and is chapter 1 here,
+ * as the extension adapter makes a lone unnumbered row (suwayomi/sources.ts galleryChapters). Dropping them, as this
+ * did, made most one-shots impossible to open or add: of 18 much-followed ones, 11 listed nothing. Beside numbered
+ * chapters an unnumbered row is an extra or a notice, and is still dropped; so are rows that name different volumes,
+ * which are whole books rather than one story.
  */
 async function feedFor(seriesId: string, lang: string): Promise<SourceChapter[]> {
   const all: SourceChapter[] = [];
+  const unnumbered: SourceChapter[] = [];
+  const volumes = new Set<string>();
   let offset = 0;
   let total = Infinity;
   while (offset < total) {
@@ -264,16 +273,19 @@ async function feedFor(seriesId: string, lang: string): Promise<SourceChapter[]>
     total = j.total ?? 0;
     for (const c of j.data || []) {
       const num = parseFloat(c.attributes?.chapter);
-      if (Number.isNaN(num)) continue;
+      const oneshot = Number.isNaN(num);
+      if (oneshot) volumes.add(String(c.attributes?.volume ?? ''));
       const groups = groupsOn(c);
-      all.push({
+      (oneshot ? unnumbered : all).push({
         sourceId: c.id,
-        number: num,
-        title: c.attributes?.title || undefined,
+        number: oneshot ? 1 : num,
+        title: c.attributes?.title || (oneshot ? 'Oneshot' : undefined),
         // The app's code, not MangaDex's: "es-la" is "es-419" here, as on the source's name (MangaDex (ES-419))
         // and on every other source, so the Versions sheet and the language guard read one spelling.
         lang: canonLang(c.attributes?.translatedLanguage) ?? undefined,
-        pages: c.attributes?.pages,
+        // A link to the publisher holds no pages here. MangaDex used to say 0 and now says 1 for some of them, and 0 is
+        // what every reader of this field takes for "nothing to download" (lib/releases.ts).
+        pages: c.attributes?.externalUrl ? 0 : c.attributes?.pages,
         publishedAt: c.attributes?.publishAt || c.attributes?.readableAt || undefined,
         scanlator: groups.length ? groups.join(' & ') : undefined,
         groups: groups.length ? groups : undefined,
@@ -286,13 +298,18 @@ async function feedFor(seriesId: string, lang: string): Promise<SourceChapter[]>
   // external one (pages=0) and otherwise the first seen; hosted-beats-external is now a tie-break in the
   // chooser in lib/releases.ts, which needs `pages`, already on the row, and which is the only place that
   // knows which group the reader wanted.
+  if (!all.length && volumes.size === 1) return unnumbered;
   return all.sort((a, b) => a.number - b.number);
 }
+
+/** MangaDex's own tag for a one-shot, and how many titles one page of them holds (its maximum). */
+const ONESHOT_TAG = '0234a31e-a729-4e28-9d6a-3f87c4966b9e';
+const ONESHOTS_PAGE = 100;
 
 /** How many series one Newest page shows, and how many chapter rows are read to find them (MangaDex's maximum). */
 const NEWEST_SERIES = 24;
 const NEWEST_FEED = 100;
-/** The chapter list answers nothing past offset + limit = 10,000. */
+/** No list answers past offset + limit = 10,000. */
 const FEED_WINDOW = 10_000;
 
 /** The adapter id of MangaDex in one language: `mangadex` for English, `mangadex-es-419`, `mangadex-pt-br`, … */
@@ -387,6 +404,20 @@ export function makeMangadex(code: string): SourceAdapter {
       const offset = (Math.max(1, page) - 1) * 24;
       const j = await mdGet(`${API}/manga?order[followedCount]=desc&limit=24&offset=${offset}&hasAvailableChapters=true&availableTranslatedLanguage[]=${md}&${RATINGS}&includes[]=cover_art&includes[]=author`);
       return (j.data || []).map(series);
+    },
+
+    // Titles tagged Oneshot with a chapter in this language. Newest goes by the last upload in ANY language: a one-shot
+    // translated today can have been listed for years, and its creation date would bury it. Every tag is kept -- Long
+    // Strip, Gore, 4-Koma -- because here they are filters, not a library's genres; but not the one all of them carry.
+    async oneshots(order, page = 1) {
+      const offset = (Math.max(1, Math.floor(page)) - 1) * ONESHOTS_PAGE;
+      if (offset + ONESHOTS_PAGE > FEED_WINDOW) return [];
+      const by = order === 'newest' ? 'latestUploadedChapter' : 'followedCount';
+      const j = await mdGet(`${API}/manga?includedTags[]=${ONESHOT_TAG}&order[${by}]=desc&limit=${ONESHOTS_PAGE}&offset=${offset}&hasAvailableChapters=true&availableTranslatedLanguage[]=${md}&${RATINGS}&includes[]=cover_art&includes[]=author`);
+      return ((j.data || []) as any[]).map((m) => {
+        const s = toSeries(m, adapterId, ['genre', 'theme', 'format', 'content']);
+        return { ...s, genres: s.genres?.filter((g) => g !== 'Oneshot') };
+      });
     },
 
     async getSeries(id) {

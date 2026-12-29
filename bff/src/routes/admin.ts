@@ -80,7 +80,7 @@ import { titleExtractionCapabilities } from '../lib/titleExtraction';
 import { titleExtractionBatchTick } from '../lib/titleExtractionBatch';
 import { writePreflight } from '../lib/fsGuard';
 // Admin stats report on the whole library by definition; this route is already behind requireAdmin.
-import { NO_LIBRARIES, SHARED_CTX, visibleToAll, sanitiseAdultList, sanitiseSourceIds, sanitiseLibraryIds, sanitiseGenreScopes, MAX_SCOPED_GENRES, MAX_SCOPE_LIBRARIES, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
+import { NO_LIBRARIES, SHARED_CTX, SHORTS_LIBRARY, visibleToAll, sanitiseAdultList, sanitiseSourceIds, sanitiseLibraryIds, sanitiseGenreScopes, MAX_SCOPED_GENRES, MAX_SCOPE_LIBRARIES, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
 import { cleanSourceOrder, invalidateSourcePrefs } from '../lib/sourcePrefs';
 import { keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
 import { FOLLOW_LIMIT_MAX, followerLimit, forgetFollowerLimit } from '../lib/followLimit';
@@ -2609,7 +2609,7 @@ export default async function adminRoutes(app: FastifyInstance) {
               (SELECT count(*)::int FROM lib_books b WHERE b.series_id = s.id AND b.pruned_at IS NULL) AS live_books,
               (SELECT count(*)::int FROM lib_books b WHERE b.series_id = s.id AND b.pruned_at IS NOT NULL) AS pruned_books
          FROM lib_series s
-        WHERE s.deleted_at IS NOT NULL ORDER BY s.deleted_at DESC`,
+        WHERE s.deleted_at IS NOT NULL AND s.library_id <> '${SHORTS_LIBRARY}' ORDER BY s.deleted_at DESC`,
     ),
   }));
 
@@ -3403,6 +3403,7 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   // A library's reading defaults (#235): the content's look only -- mode, pages per view, direction. Not a theme, which is
   // each reader's own (lib/libraryReader.ts); an unknown key, a theme among them, is dropped rather than refused.
+  const SHORTS_MANAGED = { error: 'managed_library', message: 'Shorts manages this library itself.' } as const;
   const LIBRARY_READER = z.object({
     mode: z.enum(['vertical', 'paged']).optional(),
     spread: z.boolean().optional(),
@@ -3448,7 +3449,7 @@ export default async function adminRoutes(app: FastifyInstance) {
                   AND (NOT EXISTS (SELECT 1 FROM user_libraries ul WHERE ul.user_id = u.id)
                        OR EXISTS (SELECT 1 FROM user_libraries ul WHERE ul.user_id = u.id AND ul.library_id = l.id))
               ) AS members
-         FROM libraries l WHERE NOT l.managed_private OR l.owner_user_id=${owner}::uuid ORDER BY l.sort_order, l.name`, counts.values,
+         FROM libraries l WHERE l.id <> '${SHORTS_LIBRARY}' AND (NOT l.managed_private OR l.owner_user_id=${owner}::uuid) ORDER BY l.sort_order, l.name`, counts.values,
     );
     // Candidate subdirectories: folders that hold series but are not yet a library. Annotated where the name
     // matches a known source, because that is the case an admin should NOT usually promote.
@@ -3643,6 +3644,9 @@ export default async function adminRoutes(app: FastifyInstance) {
       members: z.array(z.string()).optional(),
     }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    // Shorts' own library (lib/shorts/store.ts) is not one to rename, rate or point elsewhere. Who may use Shorts is a
+    // grant on it like on any other, and that is the one thing there is to set.
+    if (id === SHORTS_LIBRARY && Object.keys(b.data).some((k) => k !== 'members')) return reply.code(409).send(SHORTS_MANAGED);
     if (b.data.anilistLookup && b.data.comicvineLookup) return reply.code(400).send(ONE_PROVIDER);
     if ((b.data.path !== undefined || b.data.paths !== undefined || b.data.members !== undefined) && await one('SELECT 1 FROM libraries WHERE id=$1 AND managed_private',[id])) return reply.code(409).send({error:'managed_private_library'});
 
@@ -3739,6 +3743,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.delete('/api/admin/libraries/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     if (await one('SELECT 1 FROM libraries WHERE id=$1 AND managed_private',[id])) return reply.code(409).send({error:'managed_private_library'});
+    // Deleted, its series would be handed to the default library: every member's private shorts, on everyone's shelf.
+    if (id === SHORTS_LIBRARY) return reply.code(409).send(SHORTS_MANAGED);
     if (id === 'lib') {
       return reply.code(400).send({ error: 'cannot_delete', message: 'The default library cannot be removed.' });
     }

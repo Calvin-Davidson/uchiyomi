@@ -1937,6 +1937,66 @@ again. A local count that drops below a number this app already sent is refused 
 `not syncing: this series now works out to chapter N, below the M already sent. Import your list again under
 Admin → Import (From your tracker) to take the tracker's current number, or ask an admin to.`
 
+### Shorts
+```
+GET    /api/shorts/groups                POST   /api/shorts/groups
+GET    /api/shorts/groups/:id            PATCH  /api/shorts/groups/:id
+DELETE /api/shorts/groups/:id            POST   /api/shorts/groups/:id/duplicate
+POST   /api/shorts/groups/:id/refresh    POST   /api/shorts/groups/:id/clear
+PUT    /api/shorts/groups/:id/follow
+GET    /api/admin/shorts                 PATCH  /api/admin/shorts
+DELETE /api/admin/shorts
+```
+
+Only while the server runs with `SHORTS=on` ([CONFIGURATION.md](CONFIGURATION.md#shorts)); without it every one of these is
+a **404**. An account limited to certain libraries needs the `shorts` one among them, or gets a **403**.
+
+A **Short Group** says what the server collects by itself: which sources, and which of their titles. Making one takes a
+name and a source; everything else has a default.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+  -d '{"name": "One-shots", "sources": ["mangadex"], "maxPages": 40, "tagsNone": ["Horror"]}' \
+  https://your-server/api/shorts/groups
+```
+
+- `minPages` (1), `maxPages` (60) and `maxChapters` (1) bound a title's length; `langs`, `tagsAny` and `tagsNone` are
+  empty for any. A title whose source names no tags never matches `tagsAny`, and `tagsNone` never removes it.
+- `allowAdult` (false) lets 18+ titles in. Without it an 18+ source is refused (`adult_source`), and so is the switch for
+  an account with an age limit below 18 (`age_limit`).
+- `buffer` (30) is how many unread shorts to keep ready, `refreshHours` (12) how often to look for new ones, `sort` one of
+  `random`, `newest`, `oldest`, `shortest`, `longest`.
+- `maxItems` (300), `maxBytes`, `keepDays` and `dropReadDays` bound what it keeps; the last three are `null` for no
+  bound. At a bound it lets go of what was read, never of what was not.
+- `enabled` takes the group out of use, `collect` only stops new downloads. `visibility` is `private` unless an admin, or a
+  member with `canPublishShorts`, says `public`.
+
+A group reads `{id, name, description, visibility, mine, manage, followed, sort, ready, unread, sources, readAt}`, and for
+those who may change it (`manage`: its owner, and an admin for a public one) `settings` and `status`. `status.doing` is one
+word: `collecting`, `stocked`, `dry` (none of its sources has anything for it now, and `status.sources` says why),
+`group_full`, `member_full`, `off`, `asleep` (not opened for two weeks), `not_allowed` (its owner may not download), or
+why nobody's group is collecting: `starting`, `paused`, `removing`, `sweep`, `repair`, `check`, `disk`, `full`, `daily`.
+`status.sources` says how each source is doing: its standing, when it was last read for this group (`readAt`, null after a
+refresh until it is), and while the group collects, the last error reading its listings and `idle`: it is read to its end
+(`dry`), hardly has a title that fits (`barren`), or its last titles could not be had and it rests for an hour
+(`failing`).
+
+A private group is a **404** to everybody but its owner, admins included. Refusals carry a code and a sentence, as
+elsewhere: `source_unavailable`, `pages_range`, `buffer_range`, `publish_off`, `downloads_off`, `too_many_groups`.
+
+- `duplicate` copies the settings of any group you can see into a private one of yours. `{name}` is optional.
+- `refresh` reads its sources' listings from the top and tries again what was given up on. A source read within the last
+  five minutes is left alone. Ten a minute.
+- `clear` lets go of everything the group holds but what was marked to stay. Files go once no other group holds them and
+  nobody has them as a favourite; deleting a group works the same way.
+- `follow` takes `{on}`.
+
+`GET /api/admin/shorts` answers the limits, what is in use (`bytes`, `freeBytes`, `downloadedToday`, `titles`), why nothing is
+being collected (`wait`, null when it is), and per member how many groups they have and how many bytes those hold: a count
+and a size, and nothing about what is in them. PATCH takes `paused`, `maxGb`, `memberGb`, `memberGroups` (0 keeps group
+making to admins) and `perDay`. **DELETE removes everything collected, for everyone**, and pauses collecting: it answers
+**202** and works in the background, `removing` until it is done. Groups and history stay.
+
 ### Offline downloads
 ```
 GET    /api/downloads             POST   /api/downloads

@@ -10,6 +10,7 @@ import { PRIVATE_LIBRARY_DDL } from './privateLibrarySchema';
 import { EXTERNAL_READER_DDL } from './externalReaderSchema';
 import { IMPORT_ENHANCEMENT_DDL } from './importEnhancementSchema';
 import { DISCOVERY_HUB_DDL } from './discoveryHubSchema';
+import { SHORTS_DDL } from './shortsSchema';
 
 // NOTE: gen_random_uuid() is in Postgres core (v13+); no pgcrypto extension needed.
 // (The supabase/postgres image's event triggers reject CREATE EXTENSION under a custom role.)
@@ -2328,6 +2329,7 @@ CREATE TABLE IF NOT EXISTS series_comicvine (
 -- When Fill in missing details last took a description from the series' ComicVine volume, as anilist_at is AniList's.
 ALTER TABLE series_auto_details ADD COLUMN IF NOT EXISTS comicvine_at timestamptz;
 ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS anilist_matching_disabled boolean NOT NULL DEFAULT false;
+${SHORTS_DDL}
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

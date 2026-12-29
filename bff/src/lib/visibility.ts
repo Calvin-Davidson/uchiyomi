@@ -89,9 +89,24 @@ export class Params {
   }
 }
 
+/**
+ * The library that holds what Shorts collected (lib/shorts). Its series are ordinary rows -- the scanner, the page
+ * server and Forget work on them as on any other -- but no shelf, search, feed or sweep may meet one: a short can be
+ * there for one person's private group alone, so who may open it is for its groups to say (lib/shorts/access.ts).
+ *
+ * Kept out in `visible()`, for every viewer and for background work alike, rather than in each of the hundred and
+ * fifty queries that call it. The few that walk every series or chapter without asking `visible()` name this library
+ * themselves: a new one has to as well.
+ */
+export const SHORTS_LIBRARY = 'shorts';
+/** SQL: the chapter `b` (a lib_books alias) is a short's. For the jobs that walk every chapter file without its series. */
+export const shortsBook = (b: string): string =>
+  `EXISTS (SELECT 1 FROM lib_series s_sh WHERE s_sh.id = ${b}.series_id AND s_sh.library_id = '${SHORTS_LIBRARY}')`;
+
 /** The predicate. `alias` is the lib_series alias in the query being built. */
 export function visible(alias: string, ctx: ViewCtx, p: Params): string {
-  const parts = [`${alias}.deleted_at IS NULL`, `${alias}.merged_into IS NULL`];
+  // SHORTS_LIBRARY is a code constant and binds nothing: visibleToAll() has nowhere to put a parameter.
+  const parts = [`${alias}.deleted_at IS NULL`, `${alias}.merged_into IS NULL`, `${alias}.library_id <> '${SHORTS_LIBRARY}'`];
   const own = ctx.userId && (!ctx.system || ctx.libraryIds) ? `${alias}.owner_user_id=${p.add(ctx.userId)}::uuid` : 'FALSE';
   if (!ctx.system) {
     parts.push(`(NOT ${alias}.is_private OR ${own})`);

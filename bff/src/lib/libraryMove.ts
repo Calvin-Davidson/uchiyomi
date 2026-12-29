@@ -5,6 +5,7 @@ import { libraryRows, libraryIdFor, withScansHeld } from './library';
 import { renameSeriesFolder, type FileOpRefusal } from './libraryAdmin';
 import { libraryChanged } from './discoverIdentity';
 import { syncSeriesPrivacy } from './trackers';
+import { SHORTS_LIBRARY } from './visibility';
 
 export interface FilingSeries {
   id: string; folder: string; library_id: string; is_private: boolean; owner_user_id: string | null;
@@ -66,4 +67,4 @@ export async function fileSeriesInLibrary(row: FilingSeries, target: FilingLibra
   } finally { claim.release(); }
 }
 
-export const filingLibrary = (id:string) => one<FilingLibrary>('SELECT l.id,l.path,l.managed_private,l.owner_user_id,ARRAY(SELECT p.path FROM library_paths p WHERE p.library_id=l.id ORDER BY p.path) AS paths FROM libraries l WHERE l.id=$1',[id]);
+export const filingLibrary = (id:string) => one<FilingLibrary>('SELECT l.id,l.path,l.managed_private,l.owner_user_id,ARRAY(SELECT p.path FROM library_paths p WHERE p.library_id=l.id ORDER BY p.path) AS paths FROM libraries l WHERE l.id=$1 AND l.id<>$2',[id,SHORTS_LIBRARY]);

@@ -3,6 +3,7 @@ import { pool, q } from './db';
 import { cbzPageAt, LIBRARY_ROOT } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
 import { pageHash } from './pageHash';
+import { shortsBook } from './visibility';
 
 /**
  * Fill in a perceptual hash for every page, in the background, so the reader can skip the pages that are
@@ -45,7 +46,7 @@ export const phState: PageHashProgress = {
 export async function pageHashRemaining(): Promise<number> {
   const rows = await q<{ n: string }>(
     `SELECT count(*)::text n FROM lib_books b
-      WHERE b.pruned_at IS NULL
+      WHERE b.pruned_at IS NULL AND NOT ${shortsBook('b')}
         AND NOT EXISTS (SELECT 1 FROM page_hashes p WHERE p.book_id = b.id AND p.page = 0)`,
   );
   return Number(rows[0]?.n ?? 0);
@@ -142,7 +143,7 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
     const down: string[] = [];
     for (const { root } of await q<{ root: string }>(
       `SELECT DISTINCT COALESCE(b.root, $1) AS root FROM lib_books b
-        WHERE b.pruned_at IS NULL AND NOT EXISTS (SELECT 1 FROM page_hashes p WHERE p.book_id = b.id AND p.page = 0)`, [LIBRARY_ROOT],
+        WHERE b.pruned_at IS NULL AND NOT ${shortsBook('b')} AND NOT EXISTS (SELECT 1 FROM page_hashes p WHERE p.book_id = b.id AND p.page = 0)`, [LIBRARY_ROOT],
     )) {
       const why = await catalogRootUnavailable(root, LIBRARY_ROOT);
       if (why) { down.push(root); console.warn(`[pagehash] ${root} cannot be read (${why}) -- is the volume mounted? Its chapters were left for a later pass`); }
@@ -150,7 +151,7 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
     for (;;) {
       const batch = await q<Row>(
         `SELECT b.id, b.root, b.file FROM lib_books b
-          WHERE b.pruned_at IS NULL
+          WHERE b.pruned_at IS NULL AND NOT ${shortsBook('b')}
             AND NOT EXISTS (SELECT 1 FROM page_hashes p WHERE p.book_id = b.id AND p.page = 0)
             AND COALESCE(b.root, $2) <> ALL($3::text[])
           ORDER BY b.id LIMIT $1`,

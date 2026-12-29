@@ -34,6 +34,8 @@ tags:
     description: "Per-account data: favourites, collections, notes, tokens, trackers"
   - name: comments
     description: "A chapter's comments and reactions, for the members who may open its series (v0.87.0; not on Uchiyomi Desktop)"
+  - name: shorts
+    description: "Short Groups: what the server collects by itself for reading one after another (only with SHORTS=on)"
   - name: downloads
     description: Offline downloads
   - name: images
@@ -144,6 +146,31 @@ components:
                   title: { type: [string, "null"] }
                   manual: { type: boolean }
   schemas:
+    ShortGroupSettings:
+      type: object
+      description: What a Short Group can be set to. Each field on its own; one left out keeps its value, or takes the default.
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 80 }
+        description: { type: [string, "null"], maxLength: 500 }
+        visibility: { type: string, enum: [public, private], default: private }
+        enabled: { type: boolean, default: true, description: Off takes the group out of use. }
+        collect: { type: boolean, default: true, description: Off only stops new downloads. }
+        sources: { type: array, items: { type: string }, minItems: 1, maxItems: 30, description: Source ids, as GET /api/sources lists them. }
+        minPages: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+        maxPages: { type: integer, minimum: 1, maximum: 1000, default: 60 }
+        maxChapters: { type: integer, minimum: 1, maximum: 50, default: 1 }
+        langs: { type: array, items: { type: string }, maxItems: 40, description: "Empty for any; es takes es-419 too." }
+        tagsAny: { type: array, items: { type: string }, maxItems: 50, description: A title needs one of these. Empty for any. }
+        tagsNone: { type: array, items: { type: string }, maxItems: 50, description: A title with one of these is left out. }
+        allowAdult: { type: boolean, default: false }
+        sort: { type: string, enum: [random, newest, oldest, shortest, longest], default: random }
+        refreshHours: { type: integer, minimum: 1, maximum: 168, default: 12 }
+        buffer: { type: integer, minimum: 1, maximum: 200, default: 30, description: Unread shorts to keep ready. }
+        maxItems: { type: integer, minimum: 1, maximum: 5000, default: 300 }
+        maxBytes: { type: [integer, "null"], minimum: 10485760 }
+        keepDays: { type: [integer, "null"], minimum: 1, maximum: 3650 }
+        dropReadDays: { type: [integer, "null"], minimum: 0, maximum: 3650, description: Days after everyone who opened a short finished it. }
     OfflineSeriesMetadata:
       type: object
       description: Locally browsable series details and the viewer's Library preferences at download time.
@@ -6739,6 +6766,362 @@ paths:
           description: Not authenticated
         "404":
           description: Not found, or not visible to this account
+  /api/shorts/groups:
+    get:
+      tags:
+        - shorts
+      summary: The Short Groups this account may see.
+      description: >-
+        Its own, private ones included, then every public one by name. Those who may change a group also get its `settings` and
+        `status`. An account with an age limit below 18 is not told of a public group that takes 18+ titles.
+      operationId: getApiShortsGroups
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{content: [{id, name, description, visibility, mine, manage, followed, sort, ready, unread, sources, readAt, settings?, status?}]}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "The server runs without SHORTS"
+    post:
+      tags:
+        - shorts
+      summary: Make a Short Group.
+      description: >-
+        Takes a name and at least one source; everything else has a default. The server starts collecting for it within a
+        minute. Private unless `visibility` says otherwise, which takes an admin or the `canPublishShorts` permission.
+      operationId: postApiShortsGroups
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ShortGroupSettings'
+              required:
+                - name
+                - sources
+      security:
+        - bearer: []
+      responses:
+        "201":
+          description: "The group, as GET answers it"
+        "400":
+          description: "`bad_request` with the fields, `source_unavailable`, `adult_source`, `pages_range` or `buffer_range`"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts, or `downloads_off`, `publish_off` or `age_limit`"
+        "404":
+          description: "The server runs without SHORTS"
+        "409":
+          description: "`too_many_groups`"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/{id}:
+    get:
+      tags:
+        - shorts
+      summary: One Short Group.
+      description: >-
+        A private group is a 404 to everybody but its owner, admins included.
+      operationId: getApiShortsGroupsId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "The group, as the list has it"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+    patch:
+      tags:
+        - shorts
+      summary: Change a Short Group.
+      description: >-
+        Only the fields named change. Titles its new filters would not let in leave the group. Made private, it leaves everybody
+        else's followed groups.
+      operationId: patchApiShortsGroupsId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShortGroupSettings'
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "The group; only `{id, visibility}` for an admin who made a member's group private"
+        "400":
+          description: "`bad_request` with the fields, `source_unavailable`, `adult_source`, `pages_range` or `buffer_range`"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts, or `downloads_off`, `publish_off` or `age_limit`"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+    delete:
+      tags:
+        - shorts
+      summary: Delete a Short Group.
+      description: >-
+        What it held is removed from disk once no other group holds it and nobody has it as a favourite.
+      operationId: deleteApiShortsGroupsId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "OK"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+  /api/shorts/groups/{id}/duplicate:
+    post:
+      tags:
+        - shorts
+      summary: Copy a group's settings into a private group of your own.
+      operationId: postApiShortsGroupsIdDuplicate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 80
+      security:
+        - bearer: []
+      responses:
+        "201":
+          description: "The new group"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts, or `downloads_off`"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+        "409":
+          description: "`too_many_groups`, or `source_unavailable` when none of its sources can be collected from"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/{id}/refresh:
+    post:
+      tags:
+        - shorts
+      summary: Look for new titles now.
+      description: >-
+        Reads its sources' listings from the top and tries again what was given up on. A source read within the last five
+        minutes is left alone.
+      operationId: postApiShortsGroupsIdRefresh
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "OK"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/{id}/clear:
+    post:
+      tags:
+        - shorts
+      summary: Let go of everything a group holds.
+      description: >-
+        Except what somebody marked to stay. The group does not pick the same titles again by itself.
+      operationId: postApiShortsGroupsIdClear
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{ok, released}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+        "429":
+          description: Too many in a minute
+  /api/shorts/groups/{id}/follow:
+    put:
+      tags:
+        - shorts
+      summary: Follow a group, or stop following it.
+      operationId: putApiShortsGroupsIdFollow
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - "on"
+              properties:
+                "on":
+                  type: boolean
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{ok, followed}"
+        "400":
+          description: "Malformed body"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "The account may not use Shorts"
+        "404":
+          description: "No such group, or not one this account may see or change; or the server runs without SHORTS"
+  /api/admin/shorts:
+    get:
+      tags:
+        - admin
+      summary: Shorts' limits and what is in use.
+      description: >-
+        Per member only how many groups they have and how many bytes those hold. `wait` is why nothing is being collected for
+        anybody, null when it is.
+      operationId: getApiAdminShorts
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{settings: {paused, maxGb, memberGb, memberGroups, perDay}, removing, wait, bytes, freeBytes, downloadedToday, titles: {known, queued, ready}, members: [{id, name, groups, bytes}]}"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Not an admin"
+        "404":
+          description: "The server runs without SHORTS"
+    patch:
+      tags:
+        - admin
+      summary: Change Shorts' limits, or pause it.
+      operationId: patchApiAdminShorts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                paused:
+                  type: boolean
+                maxGb:
+                  type: integer
+                  minimum: 1
+                memberGb:
+                  type: integer
+                  minimum: 1
+                memberGroups:
+                  type: integer
+                  minimum: 0
+                  description: 0 keeps group making to admins.
+                perDay:
+                  type: integer
+                  minimum: 1
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "{settings}"
+        "400":
+          description: "`bad_request` with the fields"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Not an admin"
+        "404":
+          description: "The server runs without SHORTS"
+        "409":
+          description: "`removing`: Remove all shorts is not done yet"
+    delete:
+      tags:
+        - admin
+      summary: Remove everything Shorts has collected, for everyone.
+      description: >-
+        In the background, whatever holds it, and collecting stays paused. For going back to a release from before Shorts, which
+        would list its library to everybody. Groups and history stay.
+      operationId: deleteApiAdminShorts
+      security:
+        - bearer: []
+      responses:
+        "202":
+          description: "Started; GET says `removing` until it is done"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Not an admin"
+        "404":
+          description: "The server runs without SHORTS"
   /api/history:
     get:
       tags:

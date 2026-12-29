@@ -188,6 +188,13 @@ export interface SourceAdapter {
    * inventing a ranking out of data we do not have, and getting it wrong.
    */
   popular?(page?: number): Promise<SourceSeries[]>;
+  /**
+   * optional: the source's one-shots and nothing else, most followed or newest first. `page` is 1-based.
+   *
+   * What Shorts collects from (lib/shorts/discover.ts). A source without it is read through `latest` and `popular`,
+   * where nearly every title is a long series that has to be opened to find that out.
+   */
+  oneshots?(order: 'newest' | 'popular', page?: number): Promise<SourceSeries[]>;
   // ---- optional, plugin-declared capabilities (the core consults these instead of hardcoding ids) ----
   /** page/cover images sit behind Cloudflare → fetch them with FlareSolverr session cookies. */
   requiresCloudflare?: boolean;

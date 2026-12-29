@@ -64,6 +64,7 @@ import { DL_ROOT } from './library';
 import { containedPath, statOrGone } from './fsGuard';
 import { tombstoneBooks } from './chapterCleanup';
 import { runtime } from './runtime';
+import { shortsBook } from './visibility';
 
 export interface VerifyResult {
   ok: true;
@@ -180,7 +181,7 @@ export async function verifyChapterFiles(opts: { beforeMark?: () => Promise<void
       // "a large renumber in flight is not looked at" in verifyFiles.int.test.ts finds the root refused.
       const page = await q<Row>(
         `SELECT b.id, b.series_id, b.file FROM lib_books b
-          WHERE b.root = $1 AND b.pruned_at IS NULL AND b.id > $2
+          WHERE b.root = $1 AND b.pruned_at IS NULL AND b.id > $2 AND NOT ${shortsBook('b')}
             AND NOT EXISTS (SELECT 1 FROM lib_series s WHERE s.id = b.series_id AND s.renumber_plan IS NOT NULL)
           ORDER BY b.id LIMIT $3`,
         [root, after, PAGE],

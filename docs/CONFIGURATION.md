@@ -10,6 +10,9 @@ The ones worth knowing:
 - `LIBRARY_BACKEND`: `owned` (read your CBZ library, default) or `komga` (read from a Komga server).
 - `PRIVATE_LIBRARIES`: leave unset to allow private copies (the default). `off` hides every private-library choice and
   refuses new private copies; existing copies stay readable and manageable.
+- `SHORTS`: `on` lets the server collect one-shots and other short titles by itself, for people to read one after
+  another. Unset or anything else is off: nothing is collected and none of its addresses exist. See
+  [Shorts](#shorts).
 - `LIBRARY_PATH`: host path to your CBZ library (mounted at `/library`).
 - `PUID` / `PGID`: run as the user that owns your library, so file operations work. Unset means the app runs
   as its own uid and treats your library as read-only.
@@ -609,6 +612,28 @@ normal install needs neither:
 `ARCHIVE_FIRST_RUN_MS`, `ARCHIVE_MIN_BREAK_MS` and `ARCHIVE_TICK_MS` exist for the end-to-end tests only: they
 shorten the wait before the first look after a start (10 minutes, 3 on the desktop app), the 45-second minimum
 break and the scheduler's one-minute look, so a test can watch a chapter land. Leave them unset.
+
+## Shorts
+
+`SHORTS=on` turns on collecting. It is being built in steps: today the server finds, downloads and cleans up shorts, and
+groups are made through the API ([api.md](api.md#shorts)). The screens to read and manage them come next.
+
+A **Short Group** names sources and filters (pages, chapters, language, tags), and the server keeps it stocked: about 30
+unread shorts, more as they are read, nothing once nobody has opened it for two weeks. Files go into `.shorts` inside the
+download folder, in a library of their own that no shelf, search, feed or reader app lists.
+
+- It needs the built-in library: with `LIBRARY_BACKEND=komga` the setting is ignored and the log says so.
+- **Limits**, for an admin to change with `PATCH /api/admin/shorts`: 20 GB in all, 5 GB and 5 groups per member, 300
+  titles a day. `MIN_FREE_GB` holds here as everywhere.
+- A member who may download can make private groups. Making one public takes an admin, or the `canPublishShorts`
+  permission. A member limited to certain libraries has no Shorts until the `shorts` library is among theirs.
+- Of a member's private group an admin sees that there is one and how much disk it takes, and nothing else.
+- It asks one thing of a site at a time, waits for sweeps, repairs, the daily source check and anybody's own download
+  there, and leaves a site that refuses to its cooldown.
+
+⚠️ **Before going back to a release from before Shorts**, remove what was collected with `DELETE /api/admin/shorts` and wait
+until `GET /api/admin/shorts` says `removing: false`. An older release does not know that library is special and would
+show it to everybody, private groups' titles included.
 
 ## The nightly repair
 

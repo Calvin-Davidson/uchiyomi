@@ -36,7 +36,7 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const key = (m: string, p: string) => `${m.toUpperCase()} ${p}`;
 const toOpenApi = (p: string) => p.replace(/:([A-Za-z]+)/g, '{$1}');
 const SHARING = ['opds', 'komgaCompat', 'kosync', 'externalReaders'];
-const ROUTES = ['auth', 'admin', 'notify', 'catalog', 'images', 'personal', 'privateLibrary', 'recommendations', 'discoveryHub', 'downloads', 'upload', 'sources', 'translate', 'comments', ...SHARING];
+const ROUTES = ['auth', 'admin', 'notify', 'catalog', 'images', 'personal', 'privateLibrary', 'recommendations', 'discoveryHub', 'downloads', 'upload', 'sources', 'translate', 'comments', 'shorts', ...SHARING];
 
 /**
  * The OFF table: openapi.yaml's operations plus the two inline routes. openapiCoverage.test.ts proves this IS
