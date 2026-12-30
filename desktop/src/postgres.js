@@ -545,8 +545,37 @@ class Postgres {
       throw err;
     }
     await this.query('SELECT 1', 'postgres');
+    await this.hardenRole();
     this.log.info(`postgres: started on 127.0.0.1:${port} in ${r.ms} ms`, { pid: this.pidFromFile() });
     return { ms: r.ms, pid: this.pidFromFile() };
+  }
+
+  /**
+   * Drop the bootstrap role's SUPERUSER bit once the cluster is up, so the app -- and a backup restore
+   * (restoreSqlGz) -- connect as an ordinary role. `COPY … TO PROGRAM`, `pg_read_file`/`pg_write_file` and
+   * `lo_import`/`lo_export` are then refused, so an SQL-execution bug in the bff, or a crafted dump, cannot
+   * reach the host. `yomi` still OWNS every object (initdb created them) and keeps CREATEDB, and the app's
+   * migrations need no superuser (bff/src/lib/migrate.ts creates no extensions), so nothing the app does
+   * breaks.
+   *
+   * Idempotent, and the guard is required rather than an optimisation: once the bit is gone `yomi` is no
+   * longer a superuser and the ALTER would itself be refused ("must be superuser to alter superusers"), so it
+   * is only ever run while the bit is still there. Runs on every start (both the normal boot and the stale
+   * recovery go through start()); after the first it is a single SELECT. An existing cluster is hardened on
+   * its next launch, with no change to any data it holds.
+   */
+  async hardenRole() {
+    let isSuper;
+    try {
+      isSuper = (await this.query("SELECT rolsuper FROM pg_roles WHERE rolname = 'yomi'", 'postgres')).trim() === 't';
+    } catch (e) {
+      // Reading the role failed: leave the cluster as it is rather than risk a half-applied change on boot.
+      this.log.warn('postgres: could not read the app role to harden it', { error: String(e) });
+      return;
+    }
+    if (!isSuper) return;
+    await this.query('ALTER ROLE yomi NOSUPERUSER', 'postgres');
+    this.log.info('postgres: dropped the SUPERUSER bit from the app role (COPY…TO PROGRAM and host file access are now refused)');
   }
 
   /**
