@@ -9,6 +9,10 @@ export const pool = new Pool({
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
+  // A runaway query -- a pathological search or filter -- cannot tie up a connection indefinitely. Well above
+  // any normal query at this app's scale; the one-time migration lifts it on its own connection (lib/migrate.ts),
+  // so a long data backfill is unaffected.
+  statement_timeout: 30_000,
 });
 
 /**

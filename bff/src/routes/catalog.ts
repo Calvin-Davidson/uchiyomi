@@ -489,7 +489,8 @@ export default async function catalogRoutes(app: FastifyInstance) {
     const { query, sort, page, size, condition, collapseEditions } = searchBody.parse(req.body ?? {});
     const body: { condition?: unknown; fullTextSearch?: string; collapseEditions?: boolean } = {};
     if (condition) body.condition = condition;
-    if (query) body.fullTextSearch = query;
+    // A title never approaches this; a longer term is only ever waste or abuse, so it is clipped, not honoured.
+    if (query) body.fullTextSearch = query.slice(0, 200);
     if (collapseEditions) body.collapseEditions = true;
     try {
       // The user context enables the read-status filter and the real unread sort. Both have to be answered

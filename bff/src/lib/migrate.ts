@@ -2759,6 +2759,10 @@ const DATA_MIGRATIONS: { id: string; run: (c: PoolClient) => Promise<void> }[] =
 export async function migrate(): Promise<void> {
   const client = await pool.connect();
   try {
+    // The DDL and the data backfills below may run longer than the pool's statement_timeout, and so can the
+    // advisory-lock wait when another instance is mid-migration; lift the limit on THIS connection and destroy
+    // it on release (below) so the lifted limit never returns to the pool.
+    await client.query('SET statement_timeout = 0');
     // blocks until any other migrating process finishes, then finds the work already done
     await client.query('SELECT pg_advisory_lock($1)', [MIGRATE_LOCK]);
     try {
@@ -2776,7 +2780,8 @@ export async function migrate(): Promise<void> {
   } finally {
     // release before returning the connection to the pool, or the lock outlives this call
     await client.query('SELECT pg_advisory_unlock($1)', [MIGRATE_LOCK]).catch(() => {});
-    client.release();
+    // Destroy rather than return to the pool: this connection has its statement_timeout lifted.
+    client.release(true);
   }
 
   // Seed the admin from the OPTIONAL env-provided argon2 hash (plaintext never stored). If no hash is set, the

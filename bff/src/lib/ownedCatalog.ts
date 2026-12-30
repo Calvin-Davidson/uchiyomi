@@ -285,6 +285,8 @@ function condSql(cond: any, params: any[], hasUser = false): string {
  */
 export const MAX_COND_NODES = 128;
 export const MAX_COND_DEPTH = 6;
+/** How many `authorName` leaves one query may carry: each re-reads every series' author line (resolveAuthorNames). */
+export const MAX_AUTHOR_LEAVES = 8;
 
 function assertCondBounded(root: any): void {
   let nodes = 0;
@@ -404,11 +406,15 @@ export async function resolveAuthorNames(cond: unknown): Promise<unknown> {
     `SELECT s.id, ${authorOf('o', 's', 'sad')} AS author
        FROM lib_series s LEFT JOIN series_overrides o ON o.series_id = s.id
        LEFT JOIN ${AUTO_DETAILS} sad ON sad.series_id = s.id`));
+  // Each authorName leaf filters every series' author line in memory (all() below); the 128-node cap does not
+  // stop a tree packed with them, and a statement_timeout cannot (the work is JS, not SQL), so cap the leaves.
+  let authorLeaves = 0;
   const walk = async (c: any): Promise<any> => {
     if (!c || typeof c !== 'object') return c;
     if (Array.isArray(c.allOf)) return { ...c, allOf: await Promise.all(c.allOf.map(walk)) };
     if (Array.isArray(c.anyOf)) return { ...c, anyOf: await Promise.all(c.anyOf.map(walk)) };
     if (!c.authorName || typeof c.authorName !== 'object') return c;
+    if (++authorLeaves > MAX_AUTHOR_LEAVES) throw new UnsupportedFilter('too many author filters');
     const { operator, value } = c.authorName;
     if (operator !== 'is' && operator !== 'isNot') throw new UnsupportedFilter(`authorName:${operator}`);
     if (typeof value !== 'string' || !value.trim() || value.length > 200) throw new UnsupportedFilter('authorName');
