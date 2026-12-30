@@ -32,7 +32,7 @@ const classed = (tag: string, name: string) => new RegExp(`<${tag}[^>]*\\sclass=
  */
 export function seriesGenres(h: string): string[] {
   const block = (h.match(classed('li', 'genres')) || h.match(classed('div', 'genre-list'))
-    || h.match(/info-genres[\s\S]*?<td[^>]*class="[^"]*table-value[^"]*"[^>]*>([\s\S]*?)<\/td>/i) || [])[1] || '';
+    || h.match(/info-genres[\s\S]{0,500}?<td[^>]*class="[^"]*table-value[^"]*"[^>]*>([\s\S]{0,500}?)<\/td>/i) || [])[1] || '';
   return cleanGenres([...block.matchAll(/<a[^>]*>([^<]+)<\/a>/gi)].map((x) => strip(x[1])));
 }
 /** The solver returns JSON inside an HTML <pre>, so the payload arrives entity-escaped. */
@@ -72,7 +72,7 @@ export function parseListing(h: string, sourceId: string): SourceSeries[] {
     // current: <a href=".../manga/slug" title="Name"><img ...>, inside .list-comic-item-wrap
     [/<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*\stitle="([^"]+)"/gi, 2],
     // older Manganato: the name is the anchor's text under .genres-item-name / .item-title
-    [/(?:genres-item-name|item-title)[^>]*>\s*<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, 2],
+    [/(?:genres-item-name|item-title)[^>]*>\s*<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*>([\s\S]{0,4000}?)<\/a>/gi, 2],
     // last resort: take it off the thumbnail's alt text
     [/<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*>\s*<img[^>]+alt="([^"]*?)"/gi, 2],
   ];
@@ -154,7 +154,7 @@ export function makeManganato(cfg: { id: string; name: string; base: string; ord
     for (let page = 0, offset = 0; page < MAX_PAGES; page++) {
       const raw = await cfGet(`${base}/api/manga/${slug}/chapters?limit=${CHAPTER_PAGE}&offset=${offset}`);
       // The solver hands back a browser's rendering of the JSON, so the body arrives inside <pre>.
-      const body = (raw.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i) || [, raw])[1] || '';
+      const body = (raw.match(/<pre[^>]*>([\s\S]{0,20000}?)<\/pre>/i) || [, raw])[1] || '';
       const data = JSON.parse(unescapeHtml(body).trim())?.data;
       const rows: any[] = data?.chapters || [];
       if (!rows.length) break;
@@ -196,7 +196,7 @@ export function makeManganato(cfg: { id: string; name: string; base: string; ord
       for (const m of h.matchAll(/<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*>\s*<img[^>]+src="([^"]+)"/gi)) covers.set(norm(m[1]), norm(m[2]));
       const out: SourceSeries[] = [];
       const seen = new Set<string>();
-      for (const m of h.matchAll(/(?:story_name|item-title)[^>]*>\s*<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+      for (const m of h.matchAll(/(?:story_name|item-title)[^>]*>\s*<a[^>]+href="([^"]+\/manga\/[^"]+)"[^>]*>([\s\S]{0,4000}?)<\/a>/gi)) {
         const url = norm(m[1]);
         if (seen.has(url)) continue;
         seen.add(url);
@@ -281,9 +281,9 @@ export function makeManganato(cfg: { id: string; name: string; base: string; ord
       const h = await cfGet(url);
       // Before anything is read off it: an offline notice's own <h1> would otherwise become the series' title.
       throwIfOffline(h, MANGANATO_MARKUP);
-      const title = strip((h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || h.match(/property="og:title" content="([^"]+)"/i) || [])[1] || '');
+      const title = strip((h.match(/<h1[^>]*>([\s\S]{0,20000}?)<\/h1>/i) || h.match(/property="og:title" content="([^"]+)"/i) || [])[1] || '');
       const summary = strip(
-        (h.match(/(?:id|class)="[^"]*(?:panel-story-info-description|story-info-description)[^"]*"[^>]*>([\s\S]*?)<\/div>/i) ||
+        (h.match(/(?:id|class)="[^"]*(?:panel-story-info-description|story-info-description)[^"]*"[^>]*>([\s\S]{0,20000}?)<\/div>/i) ||
           h.match(/property="og:description" content="([^"]+)"/i) ||
           h.match(/<meta name="description" content="([^"]+)"/i) ||
           [])[1] || '',
@@ -316,7 +316,7 @@ export function makeManganato(cfg: { id: string; name: string; base: string; ord
       const seen = new Set<string>();
       // chapter rows carry a release date in the sibling <span class="chapter-time" title="Jul 01,2026 12:00">
       const dates = new Map<string, string>();
-      for (const li of h.matchAll(/<li[^>]*class="[^"]*a-h[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)) {
+      for (const li of h.matchAll(/<li[^>]*class="[^"]*a-h[^"]*"[^>]*>([\s\S]{0,4000}?)<\/li>/gi)) {
         const href = (li[1].match(/href="([^"]+\/chapter[^"]*)"/i) || [])[1];
         const when = parseWhen((li[1].match(/chapter-time[^>]*title="([^"]+)"/i) || li[1].match(/class="[^"]*chapter-time[^"]*"[^>]*>([^<]+)/i) || [])[1]);
         if (href && when) dates.set(norm(href), when);
@@ -350,7 +350,7 @@ export function makeManganato(cfg: { id: string; name: string; base: string; ord
       // The site's own list first (scriptPages): what its reader and its image-server keys build pages from.
       const listed = scriptPages(h);
       if (listed.length) return listed;
-      const block = (h.match(/class="[^"]*container-chapter-reader[^"]*"[^>]*>([\s\S]*?)(?:<div class="container|<\/body)/i) || [])[1] || h;
+      const block = (h.match(/class="[^"]*container-chapter-reader[^"]*"[^>]*>([\s\S]{0,200000}?)(?:<div class="container|<\/body)/i) || [])[1] || h;
       const urls: string[] = [];
       for (const m of block.matchAll(/<img[^>]+src="(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"?]*)/gi)) urls.push(norm(m[1]));
       const pages = urls.filter((u) => /^https?:/.test(u) && !/\/thumb(?:s)?\//i.test(u));

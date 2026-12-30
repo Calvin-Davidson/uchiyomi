@@ -101,12 +101,12 @@ export function stripMarkdown(input: string): string {
     [/\[([^\]]*)\]\([^)]*\)/g, '$1'],                   // [text](url) -> text
     [/\[([^\]]+)\]\[[^\]]*\]/g, '$1'],                  // [text][ref] -> text
     [/^[ \t]*\[[^\]]+\]:[ \t]+\S.*$/gm, ''],            // [ref]: url   (the definition line)
-    [/\*\*(?=[^\s*])([\s\S]*?[^\s*])\*\*/g, '$1'],      // **bold**
+    [/\*\*(?=[^\s*])([\s\S]{0,100000}?[^\s*])\*\*/g, '$1'],      // **bold**
     // `__bold__` may not touch a `.` on the way in, nor a `.` with a word behind it on the way out, and
     // its span may not cross another `__`: `__init__.py` is a file name, and without the last rule the
     // lazy span would reach past it to the NEXT `__` in the sentence and unwrap the wrong pair.
-    [/(?<![\w\\.])__(?=[^\s_])((?:(?!__)[\s\S])*?[^\s_])__(?!\w|\.\w)/g, '$1'], // __bold__
-    [/~~(?=[^\s~])([\s\S]*?[^\s~])~~/g, '$1'],          // ~~struck~~
+    [/(?<![\w\\.])__(?=[^\s_])((?:(?!__)[\s\S]){0,100000}?[^\s_])__(?!\w|\.\w)/g, '$1'], // __bold__
+    [/~~(?=[^\s~])([\s\S]{0,100000}?[^\s~])~~/g, '$1'],          // ~~struck~~
     [/(?<![*\w\\])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, '$1'], // *italic*
     [/(?<![_\w\\])_(?=[^\s_])([^_\n]*?[^\s_])_(?![_\w])/g, '$1'],   // _italic_
     [/```[^\n`]*\n?/g, ''],                              // a fence line; the code between stays as text

@@ -19,7 +19,7 @@ export function makeMangaThemesia(cfg: { id: string; name: string; base: string;
   const parseBsx = (h: string): SourceSeries[] => {
     const out: SourceSeries[] = [];
     const seen = new Set<string>();
-    for (const m of h.matchAll(/<div class="bsx">\s*<a[^>]+href="([^"]+)"[^>]*title="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    for (const m of h.matchAll(/<div class="bsx">\s*<a[^>]+href="([^"]+)"[^>]*title="([^"]*)"[^>]*>([\s\S]{0,4000}?)<\/a>/gi)) {
       const url = norm(m[1]);
       if (seen.has(url)) continue;
       seen.add(url);
@@ -62,13 +62,13 @@ export function makeMangaThemesia(cfg: { id: string; name: string; base: string;
     async getSeries(id) {
       const url = id.startsWith('http') ? rebase(id, base) : `${base}/manga/${id}/`;
       const h = await cfGet(url);
-      const title = strip((h.match(/class="entry-title"[^>]*>([\s\S]*?)<\/h1>/i) || h.match(/property="og:title" content="([^"]+)"/i) || [])[1] || '');
-      let summary = strip((h.match(/itemprop="description"[^>]*>([\s\S]*?)<\/div>/i) || h.match(/property="og:description" content="([^"]+)"/i) || [])[1] || '');
+      const title = strip((h.match(/class="entry-title"[^>]*>([\s\S]{0,20000}?)<\/h1>/i) || h.match(/property="og:title" content="([^"]+)"/i) || [])[1] || '');
+      let summary = strip((h.match(/itemprop="description"[^>]*>([\s\S]{0,20000}?)<\/div>/i) || h.match(/property="og:description" content="([^"]+)"/i) || [])[1] || '');
       if (/<\/?(?:style|script)\b/i.test(summary)) summary = '';
       const cover = pickImgUrlIn(h, /class="thumb"/i) || (h.match(/property="og:image" content="([^"]+)"/i) || [])[1];
-      const gblock = (h.match(/class="mgen"[^>]*>([\s\S]*?)<\/div>/i) || h.match(/class="seriestugenre"[^>]*>([\s\S]*?)<\/span>/i) || [])[1] || '';
+      const gblock = (h.match(/class="mgen"[^>]*>([\s\S]{0,20000}?)<\/div>/i) || h.match(/class="seriestugenre"[^>]*>([\s\S]{0,20000}?)<\/span>/i) || [])[1] || '';
       const genres = [...gblock.matchAll(/<a[^>]*>([^<]+)<\/a>/gi)].map((x) => x[1].trim());
-      const status = strip((h.match(/class="imptdt"[^>]*>\s*Status\s*<i>([\s\S]*?)<\/i>/i) || [])[1] || '');
+      const status = strip((h.match(/class="imptdt"[^>]*>\s*Status\s*<i>([\s\S]{0,20000}?)<\/i>/i) || [])[1] || '');
       return { sourceId: url, source: cfg.id, title, summary, genres, status: status || undefined, coverUrl: cover ? norm(cover) : undefined, url };
     },
 
@@ -78,14 +78,14 @@ export function makeMangaThemesia(cfg: { id: string; name: string; base: string;
       const out: SourceChapter[] = [];
       const seen = new Set<string>();
       // #chapterlist <li data-num> … <a href="<chapter>"> … <span class="chapternum">Chapter N</span> <span class="chapterdate">DATE</span>
-      for (const m of h.matchAll(/<li[^>]*data-num=[\s\S]*?<a[^>]+href="([^"]+)"[\s\S]*?<span class="chapternum">([\s\S]*?)<\/span>(?:\s*<span class="chapterdate">([\s\S]*?)<\/span>)?/gi)) {
+      for (const m of h.matchAll(/<li[^>]*data-num=[\s\S]{0,500}?<a[^>]+href="([^"]+)"[\s\S]{0,500}?<span class="chapternum">([\s\S]{0,500}?)<\/span>(?:\s*<span class="chapterdate">([\s\S]{0,500}?)<\/span>)?/gi)) {
         const cu = norm(m[1]);
         const num = numOf(strip(m[2]));
         if (!seen.has(cu) && !Number.isNaN(num)) { seen.add(cu); out.push({ sourceId: cu, number: num, title: strip(m[2]), publishedAt: parseWhen(m[3]) }); }
       }
       // fallback: any anchor directly wrapping a chapternum span
       if (!out.length) {
-        for (const m of h.matchAll(/<a[^>]+href="([^"]+)"[^>]*>\s*<span class="chapternum">([\s\S]*?)<\/span>/gi)) {
+        for (const m of h.matchAll(/<a[^>]+href="([^"]+)"[^>]*>\s*<span class="chapternum">([\s\S]{0,500}?)<\/span>/gi)) {
           const cu = norm(m[1]);
           const num = numOf(strip(m[2]));
           if (!seen.has(cu) && !Number.isNaN(num)) { seen.add(cu); out.push({ sourceId: cu, number: num, title: strip(m[2]) }); }
@@ -97,7 +97,7 @@ export function makeMangaThemesia(cfg: { id: string; name: string; base: string;
     async getPageUrls(chapterId) {
       const h = await cfGet(chapterId);
       // pages live in a ts_reader.run({ sources:[{ images:[...] }] }) script blob
-      const m = h.match(/ts_reader\.run\((\{[\s\S]*?\})\);/);
+      const m = h.match(/ts_reader\.run\((\{[\s\S]{0,200000}?\})\);/);
       if (m) {
         try {
           const j = JSON.parse(m[1]);
@@ -105,7 +105,7 @@ export function makeMangaThemesia(cfg: { id: string; name: string; base: string;
           if (imgs.length) return imgs.map(norm).filter((u) => /^https?:/.test(u));
         } catch { /* fall through */ }
       }
-      const area = (h.match(/id="readerarea"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i) || [])[1] || h;
+      const area = (h.match(/id="readerarea"[^>]*>([\s\S]{0,200000}?)<\/div>\s*<\/div>/i) || [])[1] || h;
       const urls: string[] = [];
       for (const u of pickAllImgUrls(area)) {
         if (/\.(?:jpg|jpeg|png|webp)(?:[?#]|$)/i.test(u)) urls.push(norm(u));

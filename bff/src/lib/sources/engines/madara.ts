@@ -63,7 +63,7 @@ export function parseResults(h: string, sourceId: string): SourceSeries[] {
   const out: SourceSeries[] = [];
   const seen = new Set<string>();
   // match `post-title` as a class token in any tag (div/h3/…) with extra classes — sites tweak this markup
-  for (const m of h.matchAll(/class="[^"]*\bpost-title\b[^"]*"[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+  for (const m of h.matchAll(/class="[^"]*\bpost-title\b[^"]*"[^>]*>[\s\S]{0,500}?<a[^>]*href="([^"]+)"[^>]*>([\s\S]{0,500}?)<\/a>/gi)) {
     const url = norm(m[1]);
     const k = key(url);
     if (seen.has(k)) continue;
@@ -167,17 +167,17 @@ export function makeMadara(cfg: { id: string; name: string; base: string; order?
       // Before anything is read off it: an offline notice's own <h1> would otherwise become the series' title.
       throwIfOffline(h, MADARA_MARKUP);
       const title = strip(
-        (h.match(/<div class="post-title">[\s\S]*?<h1[^>]*>([\s\S]*?)<\/h1>/i) || h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '',
+        (h.match(/<div class="post-title">[\s\S]{0,500}?<h1[^>]*>([\s\S]{0,500}?)<\/h1>/i) || h.match(/<h1[^>]*>([\s\S]{0,500}?)<\/h1>/i) || [])[1] || '',
       );
-      let summary = strip((h.match(/class="(?:summary__content|description-summary|manga-summary)[^"]*"[^>]*>([\s\S]*?)<\/div>/i) || [])[1] || '');
+      let summary = strip((h.match(/class="(?:summary__content|description-summary|manga-summary)[^"]*"[^>]*>([\s\S]{0,20000}?)<\/div>/i) || [])[1] || '');
       // guard: if the capture swept up an inline <style>/<script> block, it's not a real description
       if (summary.length > 2500 || /<\/?(?:style|script)\b|\.[a-z][\w-]*\s*[{,]|@import|gtag\(|wp-manga|woocommerce|settings-page|datalayer|sourceurl/i.test(summary)) summary = '';
-      const genreBlock = (h.match(/class="genres-content"[^>]*>([\s\S]*?)<\/div>/i) || [])[1] || '';
+      const genreBlock = (h.match(/class="genres-content"[^>]*>([\s\S]{0,20000}?)<\/div>/i) || [])[1] || '';
       const genres = [...genreBlock.matchAll(/<a[^>]*>([^<]+)<\/a>/gi)].map((x) => x[1].trim());
       // ⚠️ This line is why some MangaRead covers were the site's `Read.gif` placeholder: the old form put
       // the alternation inside the regex, so attribute ORDER picked the winner, not us.
       const cover = pickImgUrlIn(h, /class="summary_image"/i);
-      let status = strip((h.match(/Status[\s\S]*?summary-content[^>]*>([\s\S]*?)<\/div>/i) || [])[1] || '');
+      let status = strip((h.match(/Status[\s\S]{0,500}?summary-content[^>]*>([\s\S]{0,500}?)<\/div>/i) || [])[1] || '');
       // a real status is a short word ("Ongoing"/"Completed") — anything long/CSS-ish is a mis-capture.
       if (status.length > 40 || /[{}]|@import|settings-page|woocommerce/i.test(status)) status = '';
       return { sourceId: url, source: cfg.id, title, summary, genres, status: status || undefined, coverUrl: cover ? norm(cover) : undefined, url };
@@ -192,13 +192,13 @@ export function makeMadara(cfg: { id: string; name: string; base: string; order?
       const parse = (h: string): SourceChapter[] => {
         const out: SourceChapter[] = [];
         // standard Madara: <li class="wp-manga-chapter"><a href="...">Chapter N</a> … <span class="chapter-release-date">…</span></li>
-        for (const li of h.matchAll(/<li[^>]*class="[^"]*wp-manga-chapter[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)) {
-          const m = li[1].match(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+        for (const li of h.matchAll(/<li[^>]*class="[^"]*wp-manga-chapter[^"]*"[^>]*>([\s\S]{0,4000}?)<\/li>/gi)) {
+          const m = li[1].match(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]{0,20000}?)<\/a>/i);
           if (!m || !mine(norm(m[1]))) continue;
           const label = strip(m[2]);
           const num = parseFloat((label.match(/(\d+(?:\.\d+)?)/) || [])[1]);
           if (Number.isNaN(num)) continue;
-          const when = parseWhen((li[1].match(/chapter-release-date[^>]*>([\s\S]*?)<\/(?:span|div)>/i) || [])[1]);
+          const when = parseWhen((li[1].match(/chapter-release-date[^>]*>([\s\S]{0,20000}?)<\/(?:span|div)>/i) || [])[1]);
           out.push({ sourceId: norm(m[1]), number: num, title: label, publishedAt: when });
         }
         // Madara variants: plain links like /manga/<slug>/chapter-N

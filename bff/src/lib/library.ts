@@ -75,7 +75,7 @@ export const XML_FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
 
 function field(xml: string, tag: string): string | null {
   // allow an optional XML namespace prefix, e.g. <ty:PublishingStatusTachiyomi>
-  const m = xml.match(new RegExp(`<(?:\\w+:)?${tag}\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, 'i'));
+  const m = xml.match(new RegExp(`<(?:\\w+:)?${tag}\\b[^>]{0,4000}?>([\\s\\S]{0,200000}?)</(?:\\w+:)?${tag}>`, 'i'));
   return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').replace(XML_FORBIDDEN, '').trim() : null;
 }
 // Some source pages leak an inline <style>/<script> block into the summary. Detect CSS/JS so a garbage

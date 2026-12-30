@@ -282,11 +282,17 @@ function emptyBody(s: Solution, url: string): Error {
   );
 }
 
+// A hostile or compromised source could return an enormous page to amplify the cost of the regexes the
+// engines run over it; cap what any engine is ever handed. Real catalog / series / chapter pages are far
+// smaller, so a well-behaved source is never truncated.
+const MAX_HTML_CHARS = 1536 * 1024;
+const capHtml = (html: string): string => (html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html);
+
 export async function cfGet(url: string): Promise<string> {
-  return (await solve('request.get', url)).response;
+  return capHtml((await solve('request.get', url)).response);
 }
 export async function cfPost(url: string, postData: string): Promise<string> {
-  return (await solve('request.post', url, postData)).response;
+  return capHtml((await solve('request.post', url, postData)).response);
 }
 
 /** Cookie header + UA to fetch binaries (images) directly — FlareSolverr can't return binary bodies. */
