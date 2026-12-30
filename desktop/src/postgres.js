@@ -23,11 +23,60 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Transform } = require('node:stream');
 
 const MAJOR = '16';
 const WIN = process.platform === 'win32';
 
 const exe = (name) => (WIN ? `${name}.exe` : name);
+
+/**
+ * Wrap a piped SQL dump so psql runs it in RESTRICTED mode (`\restrict`): the data is applied, but backslash
+ * meta-commands (`\!`, `\o |cmd`, …) are refused — so a crafted `db.sql.gz` handed to Restore cannot run OS
+ * commands through `psql -f -`, where meta-commands are otherwise live even under `-1`/ON_ERROR_STOP.
+ *
+ * The dump's OWN `\restrict`/`\unrestrict` pair (pg_dump 16.10+/18 emit one) is stripped first: its key would
+ * not match ours, and a mismatched `\unrestrict` aborts the restore. Bytes pass through 1:1 (latin1 in and
+ * out, so multi-byte UTF-8 is never recombined or split wrongly); only whole meta-command LINES outside a
+ * `COPY … FROM stdin` data block are touched. The bundled psql is ≥ 16.10, where `\restrict` exists; an older
+ * client would reject the unknown command and fail the restore closed, which is the safe direction.
+ * @param {string} key a random token; the matching `\unrestrict <key>` is what leaves restricted mode
+ */
+function restrictWrap(key) {
+  const open = Buffer.from(`\\restrict ${key}\n`, 'latin1');
+  const close = Buffer.from(`\n\\unrestrict ${key}\n`, 'latin1');
+  const restrictLine = /^\\(?:un)?restrict\b/;
+  const copyStart = /^COPY\s.*\bFROM\s+stdin;/i;
+  let buf = '';
+  let inCopy = false;
+  let started = false;
+  /** @param {string} line one line, including its trailing newline @returns {string} */
+  const handle = (line) => {
+    const body = line.replace(/\r?\n$/, '');
+    if (inCopy) { if (body === '\\.') inCopy = false; return line; } // never touch COPY data
+    if (restrictLine.test(body)) return ''; // drop the dump's own \restrict / \unrestrict
+    if (copyStart.test(body)) inCopy = true;
+    return line;
+  };
+  return new Transform({
+    transform(chunk, _enc, cb) {
+      if (!started) { started = true; this.push(open); }
+      buf += chunk.toString('latin1');
+      let out = '';
+      for (let nl = buf.indexOf('\n'); nl !== -1; nl = buf.indexOf('\n')) {
+        out += handle(buf.slice(0, nl + 1));
+        buf = buf.slice(nl + 1);
+      }
+      cb(null, Buffer.from(out, 'latin1'));
+    },
+    flush(cb) {
+      if (!started) this.push(open); // an empty dump still gets a valid restricted block
+      if (buf) this.push(Buffer.from(handle(buf), 'latin1')); // a final line with no trailing newline
+      this.push(close);
+      cb();
+    },
+  });
+}
 // Windows' own tools by absolute path: a PATH that puts Git's usr/bin first (any shell-launched start) resolves
 // `whoami` to the Unix one, which ignores /user and silently skipped the ACL lock-down in CI run 2.
 const sys32 = (name) => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', `${name}.exe`);
@@ -608,6 +657,11 @@ class Postgres {
    * truncated file) rolls back to the database as it was, instead of leaving it half-dropped. The file is
    * opened by Node and fed on stdin, never passed to psql as a path: on Windows psql opens files through the
    * ANSI code page, and the backups folder lives under the user's profile.
+   *
+   * ⚠️ RESTRICTED MODE (restrictWrap): `psql -f -` keeps backslash meta-commands live even under `-1`, so a
+   * crafted `db.sql.gz` with a `\! <cmd>` line would run OS commands when someone restores it. The stream is
+   * wrapped in `\restrict`/`\unrestrict` with a random key, which makes psql refuse every meta-command but the
+   * matching `\unrestrict`. (A non-superuser DB role additionally blocks `COPY … TO PROGRAM`; see initdb.)
    * @param {string} gzFile
    * @returns {Promise<{ ms: number }>}
    */
@@ -626,7 +680,11 @@ class Postgres {
       const fail = (e) => { try { child.kill(); } catch { /* gone */ } reject(e); };
       src.once('error', fail);
       gunzip.once('error', (e) => fail(new Error(`${path.basename(gzFile)} is not a readable gzip file: ${e.message}`)));
-      src.pipe(gunzip).pipe(child.stdin);
+      // The dump never reaches psql raw: restrictWrap bytes it through `\restrict <key>` so meta-commands in a
+      // hostile backup (a `\!` line) cannot run. The key is random, so the dump cannot `\unrestrict` its way out.
+      const guard = restrictWrap(crypto.randomBytes(16).toString('hex'));
+      guard.once('error', fail);
+      src.pipe(gunzip).pipe(guard).pipe(child.stdin);
       child.once('exit', (code) => {
         if (code === 0) resolve({ ms: Date.now() - t0 });
         else reject(new Error(`psql failed (exit ${code}); the database was left as it was. ${err.trim().slice(-1500)}`));
@@ -669,6 +727,6 @@ class Postgres {
 }
 
 module.exports = {
-  Postgres, run, isAlive, isPostgresPid, nonAscii, lockDown, MAJOR, exe,
+  Postgres, run, isAlive, isPostgresPid, nonAscii, lockDown, MAJOR, exe, restrictWrap,
   newFallbackName, isFallbackName, sddlPrivate, verifyPrivate, claimFallback, sameTree, syncCopy,
 };
