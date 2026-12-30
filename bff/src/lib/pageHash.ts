@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import { openImage } from './imageBytes';
 
 /**
  * A perceptual hash of one page, for finding the pages that are not the story.
@@ -31,7 +31,7 @@ export async function pageHash(input: Buffer): Promise<string | null> {
   try {
     // 9 wide, so there are exactly 8 left-to-right comparisons per row, 8 rows, 64 bits.
     // `fit: 'fill'` on purpose: ignoring aspect ratio is what makes the hash survive a rescale.
-    const { data } = await sharp(input)
+    const { data } = await openImage(input)
       .resize(9, 8, { fit: 'fill' })
       .greyscale()
       .raw()

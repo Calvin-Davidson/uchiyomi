@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import { openImage } from './imageBytes';
 
 const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
 
@@ -10,7 +10,7 @@ const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16)
  */
 export async function dominantHex(input: Buffer): Promise<string> {
   try {
-    const { data } = await sharp(input).resize(28, 28, { fit: 'cover' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const { data } = await openImage(input).resize(28, 28, { fit: 'cover' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const buckets = new Map<string, { r: number; g: number; b: number; n: number; s: number }>();
     for (let i = 0; i + 2 < data.length; i += 3) {
       const r = data[i], g = data[i + 1], b = data[i + 2];
@@ -31,6 +31,6 @@ export async function dominantHex(input: Buffer): Promise<string> {
     }
     if (best) return `#${hx(best.r)}${hx(best.g)}${hx(best.b)}`;
   } catch {}
-  const { dominant } = await sharp(input).stats();
+  const { dominant } = await openImage(input).stats();
   return `#${hx(dominant.r)}${hx(dominant.g)}${hx(dominant.b)}`;
 }

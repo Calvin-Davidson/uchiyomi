@@ -12,7 +12,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import sharp from 'sharp';
+import { openImage } from '../lib/imageBytes';
 import { q, one } from '../lib/db';
 import { resolveOpdsBasic } from '../lib/auth';
 import { viewCtxFor, visibleBookFile, Params, visible, browsable, type ViewCtx } from '../lib/visibility';
@@ -511,7 +511,7 @@ export default async function opdsRoutes(app: FastifyInstance) {
       return serveImage(req, reply, `pse-page:${id}:${pageNo + 1}:w${w}`, async () => {
         const page = await cbzPageAt(abs, pageNo);
         if (!page) throw Object.assign(new Error('no page'), { statusCode: 404 });
-        const buffer = await sharp(page.bytes).resize({ width: w, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+        const buffer = await openImage(page.bytes).resize({ width: w, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
         return { buffer, contentType: 'image/jpeg' };
       });
     }

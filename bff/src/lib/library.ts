@@ -3,7 +3,7 @@
 import { readdir, stat, lstat, readFile, realpath } from 'fs/promises';
 import type { Stats } from 'fs';
 import { join } from 'path';
-import sharp from 'sharp';
+import { openImage } from './imageBytes';
 import { q, one, tx } from './db';
 import { privateScopeForFolder } from './contentScope';
 import { newSeriesId, newBookId } from './ids';
@@ -408,7 +408,7 @@ export async function cbzPageAt(
 export async function cbzPageDims(path: string): Promise<Array<{ name: string; width: number | null; height: number | null }>> {
   const out: Array<{ name: string; width: number | null; height: number | null }> = [];
   const dim = async (name: string, bytes: Buffer) => {
-    try { const m = await sharp(bytes).metadata(); out.push({ name, width: m.width ?? null, height: m.height ?? null }); }
+    try { const m = await openImage(bytes).metadata(); out.push({ name, width: m.width ?? null, height: m.height ?? null }); }
     catch { out.push({ name, width: null, height: null }); }
   };
   const kind = chapterKind(path);

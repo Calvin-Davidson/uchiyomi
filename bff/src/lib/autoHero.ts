@@ -41,6 +41,7 @@
 // evicted, or a direct request).
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { openImage } from './imageBytes';
 import { q } from './db';
 import { cbzPages, cbzEntry, LIBRARY_ROOT } from './library';
 import { getSource } from './sources';
@@ -430,10 +431,10 @@ export interface HeroImages { wide: Buffer; tall: Buffer }
 
 /** Score one page, or null when it cannot hold a crop (too narrow, or not an image sharp can read). */
 export async function scorePage(bytes: Buffer): Promise<{ crop: Crop; width: number; height: number } | null> {
-  const meta = await sharp(bytes).metadata();
+  const meta = await openImage(bytes).metadata();
   const width = meta.width ?? 0, height = meta.height ?? 0;
   if (width < MIN_CROP_PX || height < MIN_CROP_PX / CROP_ASPECT) return null;
-  const { data, info } = await sharp(bytes).resize({ width: Math.min(ANALYSIS_W, width) }).removeAlpha().raw()
+  const { data, info } = await openImage(bytes).resize({ width: Math.min(ANALYSIS_W, width) }).removeAlpha().raw()
     .toBuffer({ resolveWithObject: true });
   const crop = bestWindow(pageGrid({ data, width: info.width, height: info.height, channels: info.channels }), width);
   return crop ? { crop, width, height } : null;
@@ -514,10 +515,10 @@ async function drawHero(picks: Sourced[], deadline: number): Promise<HeroImages>
   for (const p of picks) {
     if (Date.now() > deadline) throw new HeroUnavailable('timeout');
     const bytes = await cbzEntry(p.path, p.name);
-    const m = await sharp(bytes).metadata();
+    const m = await openImage(bytes).metadata();
     const W = m.width ?? 0, H = m.height ?? 0;
     const left = Math.round(p.crop.x * W), top = Math.round(p.crop.y * H);
-    cells.push(await sharp(bytes)
+    cells.push(await openImage(bytes)
       .extract({ left, top, width: Math.min(W - left, Math.max(1, Math.round(p.crop.w * W))), height: Math.min(H - top, Math.max(1, Math.round(p.crop.h * H))) })
       .resize(cellW, cellH, { fit: 'cover' }).toBuffer());
   }

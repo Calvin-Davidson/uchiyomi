@@ -6,7 +6,7 @@ const AdmZip = require('adm-zip');
 import { mkdir, readdir, stat, statfs, unlink } from 'fs/promises';
 import { randomBytes } from 'crypto';
 import { join, dirname, posix } from 'path';
-import sharp from 'sharp';
+import { openImage } from './imageBytes';
 import { getSource, SourceAdapter, SourceChapter, SourceSeries } from './sources';
 import { cfSession } from './sources/flaresolverr';
 import { DL_ROOT, XML_FORBIDDEN } from './library';
@@ -260,7 +260,7 @@ const worstLabel = (worst: number, refusal?: Extract<SourceStatus, 'blocked' | '
  */
 async function isImage(buf: Buffer): Promise<boolean> {
   try {
-    const m = await sharp(buf).metadata();
+    const m = await openImage(buf).metadata();
     return (m.width ?? 0) >= 1 && (m.height ?? 0) >= 1;
   } catch {
     return false;
@@ -1015,7 +1015,7 @@ function holdFor(
   const dimsOf = async (i: number): Promise<{ width: number; height: number }> => {
     const hit = dimsCache.get(i);
     if (hit) return hit;
-    const m = await sharp(page[i]!).metadata().catch(() => null);
+    const m = await openImage(page[i]!).metadata().catch(() => null);
     const d = { width: m?.width || 800, height: m?.height || 1200 };
     dimsCache.set(i, d);
     return d;

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { stat } from 'node:fs/promises';
-import sharp from 'sharp';
+import { openImage } from '../imageBytes';
 import { one, q } from '../db';
 import { cbzPageAt, LIBRARY_ROOT } from '../library';
 import { seriesLanguage } from '../seriesLang';
@@ -65,7 +65,7 @@ export async function translatePage(bookId: string, pageNo: number, lang: string
     const look = e.model.vision && ocrLooksUnreliable(bubbles, base(src));
     const msg = pageText(bubbles, { title: b.title, sourceLang: src, names, previous }, look);
     const content = look
-      ? [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await sharp(page.bytes).resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString('base64')}` } },
+      ? [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await openImage(page.bytes).resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString('base64')}` } },
         { type: 'text', text: msg }]
       : msg;
     const ans = await e.model.chat(systemPrompt(lang, all), content, answerSchema(bubbles.length));

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import sharp from 'sharp';
+import { openImage } from '../imageBytes';
 
 /**
  * Translated pages, step 3: the translated copy of a page. Each translated bubble is painted over in the bubble's own
@@ -223,9 +224,9 @@ const middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
  * translations, in reading order. Returns bytes in the page's own format.
  */
 export async function renderPage(bytes: Buffer, regions: Region[], lang: string, fontDir: string): Promise<{ buffer: Buffer; contentType: string }> {
-  const meta = await sharp(bytes).metadata();
+  const meta = await openImage(bytes).metadata();
   const W = meta.width ?? 0, H = meta.height ?? 0;
-  const data = await sharp(bytes).removeAlpha().toColourspace('srgb').raw().toBuffer();
+  const data = await openImage(bytes).removeAlpha().toColourspace('srgb').raw().toBuffer();
   const px: Px = { data, W, H };
   const [file, font] = fontFor(lang);
   const fontfile = path.join(fontDir, file);
@@ -281,7 +282,7 @@ export async function renderPage(bytes: Buffer, regions: Region[], lang: string,
     if (!t) continue;
     comps.push({ input: t.data, left: area[0] + Math.round((aw - t.info.width) / 2), top: area[1] + Math.round((ah - t.info.height) / 2) });
   }
-  const img = sharp(bytes).composite(comps);
+  const img = openImage(bytes).composite(comps);
   const fmt = meta.format === 'png' ? 'png' : meta.format === 'webp' ? 'webp' : 'jpeg';
   const buffer = await (fmt === 'png' ? img.png() : fmt === 'webp' ? img.webp({ quality: 88 }) : img.jpeg({ quality: 88, mozjpeg: true })).toBuffer();
   return { buffer, contentType: `image/${fmt}` };

@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import { openImage } from './imageBytes';
 
 /**
  * Finding spreads that a source cut in two (#229, @Squeaks72's detector). A double-page spread scanned as two portrait
@@ -51,14 +51,14 @@ export interface EdgeProfile {
 
 export async function edgeProfile(bytes: Buffer): Promise<EdgeProfile | null> {
   try {
-    const meta = await sharp(bytes).metadata();
+    const meta = await openImage(bytes).metadata();
     if (!meta.width || !meta.height) return null;
     // Only a manga-shaped portrait can be half of a spread; skip the (costly, for a webtoon strip) resize for the rest.
     if (meta.width >= meta.height || meta.height / meta.width > SEAM.maxAspect) {
       return { width: meta.width, height: meta.height, left: [], right: [] };
     }
     const w = Math.max(2 * DEPTH, Math.round((meta.width / meta.height) * ROWS));
-    const { data } = await sharp(bytes).greyscale().resize(w, ROWS, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+    const { data } = await openImage(bytes).greyscale().resize(w, ROWS, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
     const column = (x: number) => {
       const out = new Float32Array(ROWS / BIN);
       for (let r = 0; r < out.length; r++) {

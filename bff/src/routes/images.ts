@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
+import { openImage, MAX_COVER_PIXELS } from '../lib/imageBytes';
 import { IMG_COOKIE, API_TOKEN_PREFIX, resolveApiToken, resolveOpdsBasic, accountActive } from '../lib/auth';
 import { clientZone } from '../lib/clientAddr';
 import { verifyLocalSessionJwt } from '../lib/profileTokens';
@@ -343,17 +344,17 @@ const firstPageInput = async (id: string, ctx: ViewCtx): Promise<Buffer> => {
 
 // Hero frames match the two client viewports (lg desktop strip / phone portrait) so the browser barely crops.
 const ambientComposite = (input: Buffer) =>
-  sharp(input).resize(1600, 1024, { fit: 'cover' }).blur(22).modulate({ brightness: 0.82, saturation: 1.18 }).webp({ quality: 80 }).toBuffer();
+  openImage(input).resize(1600, 1024, { fit: 'cover' }).blur(22).modulate({ brightness: 0.82, saturation: 1.18 }).webp({ quality: 80 }).toBuffer();
 const heroSharp = async (input: Buffer, ar: HeroAr) => {
   const f = HERO_FRAMES[ar];
-  const meta = await sharp(input).metadata();
+  const meta = await openImage(input).metadata();
   if (heroFit(meta.width ?? 0, meta.height ?? 0, ar) === 'crop') {
     // shapes are close — a mild saliency crop fills the frame without wrecking the art
-    return sharp(input).resize(f.w, f.h, { fit: 'cover', position: 'attention' }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
+    return openImage(input).resize(f.w, f.h, { fit: 'cover', position: 'attention' }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
   }
   // shapes differ a lot — sharp art shown whole over a blurred self-fill (no crop, no zoom)
-  const fg = await sharp(input).resize(f.w, f.h, { fit: 'inside' }).toBuffer();
-  return sharp(input)
+  const fg = await openImage(input).resize(f.w, f.h, { fit: 'inside' }).toBuffer();
+  return openImage(input)
     .resize(f.w, f.h, { fit: 'cover' })
     .blur(28)
     .modulate({ brightness: 0.62, saturation: 1.15 })
@@ -368,7 +369,7 @@ const heroSharp = async (input: Buffer, ar: HeroAr) => {
  * the light brightness step the hero frames take. The page's own gradient keeps the title readable over it.
  */
 const bannerSharp = (input: Buffer) =>
-  sharp(input).resize({ width: HERO_FRAMES.wide.w, withoutEnlargement: true }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
+  openImage(input).resize({ width: HERO_FRAMES.wide.w, withoutEnlargement: true }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
 
 /**
  * Resolve a backdrop's cache variant + producer for (series, style, frame) — shared by the route and warmer. `style` is
@@ -754,7 +755,7 @@ const JPEG_MAX_SIDE = 65535;
 
 /** The size `input` comes out at `w` wide, never enlarged; null when sharp cannot read it. */
 async function sizeAt(input: Buffer, w: number): Promise<{ width: number; height: number; format?: string } | null> {
-  const m = await sharp(input).metadata().catch(() => null);
+  const m = await openImage(input).metadata().catch(() => null);
   if (!m?.width || !m.height) return null;
   const k = Math.min(1, w / m.width);
   return { width: Math.round(m.width * k), height: Math.round(m.height * k), format: m.format };
@@ -769,7 +770,7 @@ async function sizeAt(input: Buffer, w: number): Promise<{ width: number; height
  */
 export async function thumbWebp(input: Buffer, w: number, quality: number): Promise<Buffer> {
   const size = await sizeAt(input, w);
-  let img = sharp(input).resize({ width: w, withoutEnlargement: true });
+  let img = openImage(input).resize({ width: w, withoutEnlargement: true });
   if (size && size.height > WEBP_MAX_SIDE) img = img.extract({ left: 0, top: 0, width: size.width, height: size.width * 4 });
   return img.webp({ quality }).toBuffer();
 }
@@ -782,7 +783,7 @@ export async function thumbWebp(input: Buffer, w: number, quality: number): Prom
  */
 export async function pageAtWidth(input: Buffer, w: number, quality: number): Promise<{ buffer: Buffer; contentType: string }> {
   const size = await sizeAt(input, w);
-  const img = sharp(input).resize({ width: w, withoutEnlargement: true });
+  const img = openImage(input).resize({ width: w, withoutEnlargement: true });
   if (!size || size.height <= WEBP_MAX_SIDE) return { buffer: await img.webp({ quality }).toBuffer(), contentType: 'image/webp' };
   if (size.height <= JPEG_MAX_SIDE) {
     return { buffer: await img.flatten({ background: '#ffffff' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer(), contentType: 'image/jpeg' };
@@ -805,7 +806,7 @@ export const READ_QUALITY = 85;
  */
 export async function pageForScreen(input: Buffer, type: string, w: number): Promise<{ buffer: Buffer; contentType: string }> {
   const keep = { buffer: input, contentType: type };
-  const m = await sharp(input).metadata().catch(() => null);
+  const m = await openImage(input).metadata().catch(() => null);
   if (!m?.width || !m.height || m.width <= w || (m.pages ?? 1) > 1) return keep;
   const out = await pageAtWidth(input, w, READ_QUALITY).catch(() => null);
   return out && out.buffer.length < input.length ? out : keep;
@@ -1114,7 +1115,7 @@ export default async function imageRoutes(app: FastifyInstance) {
         signal: AbortSignal.timeout(15000),
       });
       if (!r.ok) throw new Error(`extension icon ${r.status}`);
-      const buffer = await sharp(await readCapped(r, MAX_ICON_BYTES))
+      const buffer = await openImage(await readCapped(r, MAX_ICON_BYTES), { limitInputPixels: MAX_COVER_PIXELS })
         .resize({ width: 96, withoutEnlargement: true })
         .webp({ quality: 80 })
         .toBuffer();
@@ -1155,7 +1156,7 @@ export default async function imageRoutes(app: FastifyInstance) {
       const raw = await sourceIconBytes(src).catch(() => null);
       if (raw) {
         try {
-          const buffer = await sharp(raw).resize({ width: 64, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+          const buffer = await openImage(raw, { limitInputPixels: MAX_COVER_PIXELS }).resize({ width: 64, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
           return { buffer, contentType: 'image/webp' };
         } catch { /* an .ico sharp cannot read, or an error page wearing an image's URL */ }
       }
@@ -1243,7 +1244,7 @@ export default async function imageRoutes(app: FastifyInstance) {
         // CDN, or a single DNS hiccup (ssrfGuard maps a failed lookup to the same refusal).
         return { buffer: await coverPlaceholder(width), contentType: 'image/webp', store: false };
       }
-      const buffer = await sharp(input).resize({ width, withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+      const buffer = await openImage(input).resize({ width, withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
       return { buffer, contentType: 'image/webp' };
     });
   });
