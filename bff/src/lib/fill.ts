@@ -235,6 +235,13 @@ export interface PlanCandidate {
   /** The series' own source. Offered first, and the one case that involves no cross-source guessing at all. */
   pinned: boolean;
   /**
+   * The matched edition is one its source rates adults-only (erotica/pornographic), by the same signal an add
+   * reads (adultSourceSeries). An age-capped viewer is never offered it, and filling it raises the series'
+   * own age_rating — the source-level `sourceAllowedFor` check cannot see this, because a mixed source such
+   * as MangaDex is not itself an adult source.
+   */
+  adult?: boolean;
+  /**
    * The source's standing record, when it is not clean. Present on OFFERED candidates too, and that is the
    * point: a lapsed cooldown clears `blocked_until` but not the streak, so a source with consecutive=19 that
    * has never once completed a download was offered as a clean `why='ok'` -- WeebCentral, 403 on every image
@@ -296,7 +303,7 @@ export function authorise(
   sourceSeriesId: string,
   numbers: number[],
   max: number,
-): { ok: true; chapters: SourceChapter[] } | { ok: false; error: string; message: string } {
+): { ok: true; chapters: SourceChapter[]; adult: boolean } | { ok: false; error: string; message: string } {
   const cand = plan.candidates.find((c) => c.source === source && c.sourceSeriesId === sourceSeriesId);
   if (!cand) return { ok: false, error: 'not_in_plan', message: 'That source was not one of the options.' };
   if (cand.why !== 'ok') return { ok: false, error: 'not_in_plan', message: 'That source was not offered.' };
@@ -315,5 +322,5 @@ export function authorise(
   const want = new Set(numbers);
   const chapters = all.filter((c) => want.has(c.number)).sort((a, b) => a.number - b.number);
   if (!chapters.length) return { ok: false, error: 'plan_stale', message: 'That list has moved on. Scan again.' };
-  return { ok: true, chapters };
+  return { ok: true, chapters, adult: !!cand.adult };
 }

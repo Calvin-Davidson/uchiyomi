@@ -2860,7 +2860,8 @@ export default async function sourceRoutes(app: FastifyInstance) {
       // become unfillable the moment the chip is off, which is data loss dressed up as tidying (#64). Read
       // now: the scan outlives this request, and nothing after this line may look at `req`.
       const allowed = new Set(reachable(req).map((x) => x.id));
-      st = startFillScan({ s, seriesId, have, following, term, key, me, allowed });
+      // Read from `req` now, before the scan detaches: a viewer capped below 18 is not offered adult editions.
+      st = startFillScan({ s, seriesId, have, following, term, key, me, allowed, capped: cappedBelowAdult(req) });
     }
     // Whatever has arrived after a moment -- everything, for a scan whose sources all answer quickly. The timer is
     // cleared when the scan wins: left running, it held the process open for the rest of SCAN_FIRST_ANSWER_MS,
@@ -2885,7 +2886,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
 
   /** Starts a scan and returns at once; `settled` resolves when it has asked everyone it is going to ask. */
   function startFillScan(o: {
-    s: any; seriesId: string; have: number[]; following: string[]; term: string; key: string; me: string; allowed: Set<string>;
+    s: any; seriesId: string; have: number[]; following: string[]; term: string; key: string; me: string; allowed: Set<string>; capped: boolean;
   }): FillScan {
     const { s, seriesId, have } = o;
     // The plan exists from the start and fills in as candidates land, so a card is usable the moment it shows.
@@ -2917,7 +2918,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     return st;
   }
 
-  async function runFillScan(st: FillScan, o: { s: any; seriesId: string; have: number[]; term: string; allowed: Set<string>; following?: string[] }): Promise<void> {
+  async function runFillScan(st: FillScan, o: { s: any; seriesId: string; have: number[]; term: string; allowed: Set<string>; following?: string[]; capped: boolean }): Promise<void> {
     const { s, seriesId, have, allowed } = o;
     const plan = st.plan;
     const posting = s.numbering === 'posting_order' && (!s.numbering_source || s.numbering_source === s.source_id);
@@ -2954,10 +2955,11 @@ export default async function sourceRoutes(app: FastifyInstance) {
       try {
         let raw: SourceChapter[] = [];
         let why: Refusal = 'ok';
+        let adult = false;
         const h = health.get(f.source);
         if (h?.blocked_until && new Date(h.blocked_until).getTime() > Date.now()) why = 'blocked';
         else {
-          try { raw = (await seriesAndChapters(src, f.sourceId)).chapters; }
+          try { const sc = await seriesAndChapters(src, f.sourceId); raw = sc.chapters; adult = adultSourceSeries(sc.series); }
           catch { why = 'no_chapters'; }
           // The series' own source, in the numbers the series keeps (#116): a posting-order series holds chapter
           // 20, and the source's own list calls that post 2. Read-only -- the check is what persists new posts.
@@ -2970,6 +2972,11 @@ export default async function sourceRoutes(app: FastifyInstance) {
             raw = titleNumbered(raw);
           }
         }
+        // An age-capped viewer is never offered an edition the source rates adults-only: it would put its
+        // title and cover in front of them, and filling it would pull adult content into a library they are
+        // walled off from. The source-level filter above does not catch it (a mixed source like MangaDex is
+        // not an adult source), so it is caught here, on the title, exactly as an add refuses one.
+        if (adult && o.capped) return;
         // One copy per number BEFORE the list is assessed or stored in the plan. `authorise` filters the
         // stored list by number, so a plan holding two copies of chapter 5 would answer a fill of [5] with
         // both: the second is skipped at the file check, but the job's total counts it, and the bar ends
@@ -2988,6 +2995,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
           fillable: a.fillable, newer: a.newer, older: a.older,
           why: why === 'ok' ? verdict(a, list.length) : why,
           pinned: f.pinned,
+          adult,
           health: h && (h.status !== 'ok' || h.consecutive > 0)
             ? { status: h.status, consecutive: h.consecutive, lastFailAt: h.last_fail_at, lastOkAt: h.last_ok_at }
             : null,
@@ -3100,6 +3108,11 @@ export default async function sourceRoutes(app: FastifyInstance) {
 
     const auth = authorise(plan, source, sourceSeriesId, numbers.map(Number), FILL_MAX_CHAPTERS);
     if (!auth.ok) return reply.code(400).send({ error: auth.error, message: auth.message });
+    // The matched edition is one its source rates adults-only (adultSourceSeries): the scan already hides it
+    // from an age-capped viewer, and this is the authoritative refusal should one reach the fill anyway (a
+    // stale plan, a changed cap). The source-level sourceAllowedFor below cannot catch it -- a mixed source
+    // such as MangaDex is not an adult source.
+    if (auth.adult && cappedBelowAdult(req)) return denySource(reply);
 
     const maxAgeRating = vc(req).maxAgeRating;
     const src = getSource(source);
@@ -3140,6 +3153,12 @@ export default async function sourceRoutes(app: FastifyInstance) {
           && picked.some((chapter) => chapter.sourceId === candidate.sourceId && chapter.number === candidate.number),
         by: userIdOf(req),
       }, claim);
+      // Filling an adults-only edition raises the series' own age_rating (GREATEST, so an existing higher
+      // rating stands and a later rescan never lowers it), exactly as adding from an adult source does.
+      // visible() reads this column, so the series is walled off from capped accounts from now on.
+      if (auth.adult) {
+        await q('UPDATE lib_series SET age_rating = GREATEST(age_rating, $1) WHERE id = $2', [ADULT_RATING, plan.seriesId]).catch(() => {});
+      }
       return { ok: true, started: true, folder: s.folder, total };
     } finally {
       releaseDownloadJobClaim(claim);
