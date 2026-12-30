@@ -16,12 +16,15 @@ import { claimPrivateContentChange } from '../lib/privateFence';
 
 /** Root onSend hook. Implicit caches must not retain a response containing private library data. */
 export async function privateResponseHeaders(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  if (!/^\/(?:api\/|img\/|opds(?:\/|$)|komga(?:\/|$))/.test(req.url)) return;
+  // The matched route pattern, not req.url: a percent-encoded path must not skip the private-content cache
+  // headers below (same reason as lib/privateAdmin.ts). An unmatched request (static/404) has no pattern and
+  // carries no private content, so the early return is correct for it.
+  if (!/^\/(?:api\/|img\/|opds(?:\/|$)|komga(?:\/|$))/.test(req.routeOptions?.url ?? '')) return;
   const uid = (req as any).viewCtx?.userId ?? (req as any).user?.sub;
   if (!uid) return;
   // Preference/visibility metadata is never cacheable, but opening the scope
   // picker alone must not activate the account's private-content cache barrier.
-  const privacyMetadata = req.url.split('?')[0].endsWith('/privacy');
+  const privacyMetadata = (req.routeOptions?.url ?? '').endsWith('/privacy');
   let privateContent = false;
   try {
     const row=await one<{private_content:boolean}>(`SELECT EXISTS(SELECT 1 FROM lib_series WHERE owner_user_id=$1 AND is_private)

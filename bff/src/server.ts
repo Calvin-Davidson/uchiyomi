@@ -197,16 +197,21 @@ async function main() {
     return payload;
   });
   // Content plugins cannot gain access to another account's private records merely by using an admin URL.
+  // ⚠️ Gate on the MATCHED ROUTE (req.routeOptions.url), never the raw req.url: find-my-way decodes the path
+  // before matching, so `/api/%61dmin/…` routes to the admin handler while req.url still reads `/api/%61dmin/…`.
+  // Keyed on req.url these hooks (and the private-library filter they run) no-opped on an encoded path.
+  const onAdminRoute = (req: { routeOptions?: { url?: string } }): boolean =>
+    /^\/api\/admin(?:\/|$)/.test(req.routeOptions?.url ?? '');
   app.addHook('preHandler', async (req, reply) => {
-    if (!/^\/api\/admin(?:\/|$)/.test(req.url.split('?')[0])) return;
+    if (!onAdminRoute(req)) return;
     return authenticate(req, reply);
   });
   app.addHook('preHandler', async (req, reply) => {
-    if (!/^\/api\/admin(?:\/|$)/.test(req.url.split('?')[0])) return;
+    if (!onAdminRoute(req)) return;
     return requireAdmin(req, reply);
   });
   app.addHook('preHandler', async (req, reply) => {
-    if (!/^\/api\/admin(?:\/|$)/.test(req.url.split('?')[0])) return;
+    if (!onAdminRoute(req)) return;
     return privateAdminContentGuard(req, reply);
   });
   app.addHook('preSerialization', privateAdminResponse);
@@ -285,7 +290,9 @@ async function main() {
   // simply to add a new plugin. Registered here it applies to every /img/ route regardless of which plugin
   // owns it, and a plugin that forgets auth inherits it instead of escaping it.
   app.addHook('preHandler', async (req, reply) => {
-    if (!req.url.startsWith('/img/')) return;
+    // The matched route, not req.url (as the admin hooks above): a future /img/ plugin that forgets its own
+    // auth still inherits this guard whatever the path spelling. imageRoutes/shortsImages also re-register it.
+    if (!(req.routeOptions?.url ?? '').startsWith('/img/')) return;
     return authorizeImageRequest(app, req, reply);
   });
 

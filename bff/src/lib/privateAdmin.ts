@@ -42,7 +42,10 @@ async function forbiddenIds(ids:Set<string>,uid:string,historical=false):Promise
 }
 
 export async function privateAdminContentGuard(req:FastifyRequest,reply:FastifyReply):Promise<void|FastifyReply>{
-  if(!req.url.startsWith('/api/admin/') || (req as any).privateAdminGuarded)return;
+  // The matched route pattern, never req.url: a percent-encoded path (/api/%61dmin/…) routes to the admin
+  // handler but leaves req.url un-decoded, which let it slip this private-library filter (auth still ran: it is
+  // a plugin hook). routeOptions.url is the registered pattern, so the spelling cannot matter.
+  if(!(req.routeOptions?.url ?? '').startsWith('/api/admin/') || (req as any).privateAdminGuarded)return;
   const uid=(req as any).user?.sub as string|undefined;if(!uid)return;
   (req as any).viewCtx=await viewCtxFor(uid,roleOf(req));
   const ids=new Set<string>();
@@ -74,10 +77,10 @@ export async function privateAdminContentGuard(req:FastifyRequest,reply:FastifyR
  * Request-selected targets still pass the guard, and their operational responses pass this filter.
  */
 export async function privateAdminResponse(req:FastifyRequest,reply:FastifyReply,payload:unknown):Promise<unknown>{
-  if(!req.url.startsWith('/api/admin/') || !payload || typeof payload!=='object' || Buffer.isBuffer(payload))return payload;
+  if(!(req.routeOptions?.url ?? '').startsWith('/api/admin/') || !payload || typeof payload!=='object' || Buffer.isBuffer(payload))return payload;
   const uid=(req as any).user?.sub as string|undefined;if(!uid)return payload;
   const ids=new Set<string>();targets(payload,ids);
-  const denied=await forbiddenIds(ids,uid,/\/(?:audit|tasks\/repair|health\/autofix)(?:[/?]|$)/.test(req.url));
+  const denied=await forbiddenIds(ids,uid,/\/(?:audit|tasks\/repair|health\/autofix)(?:[/?]|$)/.test(req.routeOptions?.url ?? ''));
   const privatePath=(v:unknown):boolean=>typeof v==='string' && [...v.matchAll(/_private\/[0-9a-f-]{36}(?:\/[^\s"']*)?/gi)]
     .some(m=>privateFolderOwner(m[0])!==uid);
   const scrub=(value:unknown):unknown=>{
