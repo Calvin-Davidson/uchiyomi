@@ -69,7 +69,7 @@ import { oidcEnabled, oidcName } from '../lib/oidc';
 import { authMode, ssoOnly } from '../lib/authMode';
 import { placeholderPasswordHash, profileKind, profileRefusal, type ProfileRow } from '../lib/profiles';
 import { readFile, writeFile, mkdir, rm, rename, stat } from 'fs/promises';
-import { dirname, resolve, sep } from 'path';
+import { dirname, posix, resolve, sep } from 'path';
 import sharp from 'sharp';
 import { ART_BODY_LIMIT, ART_DIR, FIRST_PAGE, artFile, artOverview } from '../lib/seriesArt';
 import { changeTitleArtRoute, refreshTitleArtRoute } from './titleArt';
@@ -124,7 +124,7 @@ import { blockedChaptersOf, blockGroupsFor, BlockRefused, clearBlockedNumbers, p
 import { mainUses, retireSource } from '../lib/retireSource';
 import { sourcesOverview } from '../lib/sourcesOverview';
 import { titlesFromBackup, entriesFromBackup, type BackupEntry, type BackupTracker } from '../lib/tachibk';
-import { resolveAddScope, scopeSql, samePrivacyDomainSql, reservedPrivateFolder, ContentScopeError, deleteAccountPreservingPrivate, type AddScope } from '../lib/contentScope';
+import { resolveAddScope, scopeSql, samePrivacyDomainSql, reservedPrivateFolder, privateFolderOwner, ContentScopeError, deleteAccountPreservingPrivate, type AddScope } from '../lib/contentScope';
 import { normalizeImportEntries, trackerLinksOf, importSkipKeys, type ImportEntry } from '../lib/importMetadata';
 import { importMatchNeedsReview } from '../lib/importMatchReview';
 import { importReadProgress, readUpTo } from '../lib/importProgress';
@@ -3502,6 +3502,16 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.get('/api/admin/libraries/folders', async (req, reply) => {
     const raw = await diskSpelling([LIBRARY_ROOT, DL_ROOT],
       trimTrailingSlashes(toStoredRel(String((req.query as { path?: string }).path ?? '')).replace(/^\/+/, '')).trim());
+    // Collapse any `.`/`..` segments before the private-folder checks below, so a crafted `_private/./<uuid>`
+    // or `foo/../_private/<uuid>` cannot slip a reserved path past them. '' is the two roots themselves.
+    const norm = raw ? (posix.normalize(raw) === '.' ? '' : posix.normalize(raw)) : '';
+    // A private library lives under _private/<owner>/… and is hidden even from admins; only its own owner may
+    // browse into one. Refuse a reserved folder this admin does not own -- the bare `_private` root included,
+    // whose owner is null -- so neither its existence nor another member's private titles are exposed here.
+    const uid = userIdOf(req);
+    if (reservedPrivateFolder(norm) && privateFolderOwner(norm) !== uid) {
+      return reply.code(404).send({ error: 'not_found' });
+    }
     const { readdir } = await import('node:fs/promises');
 
     const names = new Set<string>();
@@ -3509,7 +3519,12 @@ export default async function adminRoutes(app: FastifyInstance) {
       const abs = raw ? containedPath(root, raw) : root;
       if (!abs) return reply.code(400).send({ error: 'bad_path' });
       for (const e of await readdir(abs, { withFileTypes: true }).catch(() => [])) {
-        if (e.isDirectory() && !e.name.startsWith('.')) names.add(e.name);
+        if (!e.isDirectory() || e.name.startsWith('.')) continue;
+        // Keep `_private` (and any folder owned by someone else) out of the listing; the admin's OWN private
+        // children stay, so their private library is still pickable by them.
+        const childRel = norm ? `${norm}/${e.name}` : e.name;
+        if (reservedPrivateFolder(childRel) && privateFolderOwner(childRel) !== uid) continue;
+        names.add(e.name);
       }
     }
     if (!names.size && raw) {
