@@ -16,6 +16,8 @@ import type { Stage } from './sourceEvidence';
 import { coverSanity } from './sources/imgAttr';
 import { fetchPages } from './downloader';
 import { isSiteOffline } from './sources/offline';
+import { fetchPublicHop } from './publicConnection';
+import { BlockedAddress } from './ssrfGuard';
 
 /**
  * How a stage failed. `timeout` is OUR deadline and makes the run inconclusive, never a failure of the source.
@@ -351,20 +353,40 @@ export interface ProbeResult { httpStatus: number; finalUrl?: string; transport?
  *
  * Redirects are followed so a moved domain shows up as a different host in `finalUrl`. That single fact is
  * what turns a stored "timeout" into "the site is at coffeemanga.ink now".
+ *
+ * `src.base` is admin-configured and this runs unattended (the daily sweep) as well as on demand, so the
+ * request is an SSRF sink: a base, or a redirect it follows, that points at this server's own network could
+ * be used to probe loopback, link-local, RFC1918 or the cloud metadata endpoint. Each hop therefore goes
+ * through `fetchPublicHop`, which refuses a non-public target and re-checks the address it actually connects
+ * to (so a name that re-resolves between the check and the socket cannot slip through); redirects are
+ * followed by hand so EVERY hop is guarded, not just the homepage. A blocked target reads as a transport
+ * failure, which is all `diagnose` needs from it.
  */
 export async function probeBase(url: string, timeoutMs = 8000): Promise<ProbeResult> {
+  let target: URL;
+  try { target = new URL(url); } catch { return { httpStatus: 0, transport: 'bad url' }; }
+  const signal = AbortSignal.timeout(timeoutMs);
+  // A default UA gets a bot block from some CDNs, which would look like a site problem and is not.
+  const headers = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36' };
   try {
-    const r = await fetch(url, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
-      // A default UA gets a bot block from some CDNs, which would look like a site problem and is not.
-      headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36' },
-    });
-    const ct = r.headers.get('content-type') || '';
-    return { httpStatus: r.status, finalUrl: r.url || url, looksHtml: /text\/html/i.test(ct) };
+    for (let hop = 0; ; hop++) {
+      const r = await fetchPublicHop(target, { headers, signal });
+      if (r.status >= 300 && r.status <= 399) {
+        await r.body?.cancel().catch(() => {});
+        const loc = r.headers.get('location');
+        if (loc && hop < 4) {
+          try { target = new URL(loc, target); continue; } catch { return { httpStatus: 0, transport: 'bad redirect' }; }
+        }
+      }
+      const ct = r.headers.get('content-type') || '';
+      await r.body?.cancel().catch(() => {});
+      return { httpStatus: r.status, finalUrl: target.toString(), looksHtml: /text\/html/i.test(ct) };
+    }
   } catch (e: any) {
-    // `cause.code` is where undici keeps ENOTFOUND / ECONNREFUSED; the message alone often says only
-    // "fetch failed", which is the same shrug the stored errors already give us.
+    // A target on this server's own network is refused before any bytes move; everything else is the usual
+    // transport shrug. `cause.code` is where undici keeps ENOTFOUND / ECONNREFUSED; the message alone often
+    // says only "fetch failed", which is the same shrug the stored errors already give us.
+    if (e instanceof BlockedAddress) return { httpStatus: 0, transport: 'blocked (non-public address)' };
     const code = e?.cause?.code || e?.code || (e?.name === 'TimeoutError' ? 'timeout' : '') || 'fetch failed';
     return { httpStatus: 0, transport: String(code) };
   }
